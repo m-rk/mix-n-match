@@ -1,0 +1,14 @@
+.DS_Store
+node_modules/
+*.mp3
+*.wav
+*.aiff
+*.aif
+*.flac
+*.m4a
+master.db*
+rekordbox*.xml
+.env*
+*.pdb
+*.edb
+PIONEER/
