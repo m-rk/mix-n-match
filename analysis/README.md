@@ -12,9 +12,11 @@ Works out a track's BPM, grid, beat 1, drops and start, each with a certainty. I
 
 ## How it decides
 
-- **Tempo:** a small beat model hears two half-minutes. The tempo is then weighed against its half and its double, by where kicks, snares and hats fall within the beat.
-- **Drops:** every bar is scored on what changes there in the bass, low end, middle, top and drums. It offers three choices, and says there's a drop only when it's at least 80% sure.
-- **Start:** a whole number of 4-bar blocks before the first drop, at the furthest block that has a beat.
+- **Tempo:** a small beat model hears two half-minutes. The tempo is then weighed against its half and its double, by where kicks, snares and hats fall within the beat. If the model heard a fast tempo, calling it 80 to 95 BPM takes stronger evidence, because broken beats can look half as fast.
+- **A second look:** when the hits line up poorly with that tempo, it searches the whole track for one that fits far better. That finds the tempo but not where the beats fall, so the tempo, beat 1 and drops are all marked unsure.
+- **First drop:** every bar competes with every other bar, and with there being no drop. The clues are what changes there in the bass, middle, top and drums, how far in it is, and whether other big changes fall on the same 4, 8 or 16-bar line. It offers three choices, and claims a drop only when it's at least 80% sure.
+- **Later drops:** once the first is claimed, the bars after it are scored one at a time.
+- **Start:** a whole number of 4-bar blocks before the first choice of drop, at the furthest block that has a beat. It's only as sure as that drop.
 
 ## Try it
 
@@ -29,23 +31,38 @@ pytest tests
 
 `small0.ckpt` is the small model from [Beat This!](https://github.com/CPJKU/beat_this), whose page lists where to get it.
 
-To learn the weights again, run `tests/fit_tempo.py` and then `tests/fit_drops.py` on the heard files. Learn only from sets `1`, `tempo-build` and `drops-build`. Set `2` and the two `unseen` sets are for scoring.
+To learn the weights again, run `tests/fit_tempo.py` and then `tests/fit_drops.py` on the heard files. Learn only from sets `1`, `tempo-build` and `drops-build`. Set `2` and the `unseen` sets are for scoring. `broken-build` was used to work out the second look, not to learn weights.
 
 ## Scores
 
 On made-up tracks only. They can't show how well it works on real music.
 
-The `unseen` sets were listened to and scored once, after the rules were fixed. The `build` sets were learned from, so their scores are a best case.
+The `unseen` sets were listened to and scored after the rules were fixed. The `build` sets were used to work the rules out, so their scores are a best case. The first choice of drop counts whether or not it's claimed. The lean away from 80 to 95 BPM went from 4 to 8 after that, which changed no unseen score.
 
 | | Unseen | Build |
 |---|---|---|
-| Tempo right, tempo sets | 20 of 20 | 20 of 20 |
-| First choice of drop right, drops sets | 27 of 30 | 28 of 30 |
+| Tempo right, tempo sets | 20 of 20 | 19 of 20 |
+| First choice of drop right, drops sets | 27 of 30 | 24 of 30 |
 | Drop among the best three | 29 of 30 | 29 of 30 |
+| First drop claimed, and right | 11 of 12 | 9 of 9 |
 | Drop claimed on a track without one | 0 of 3 | 0 of 3 |
-| Start right, where the drop is right | 24 of 24 | 25 of 25 |
+| Start right, where the drop is right | 24 of 24 | 21 of 21 |
 
-On set `2`, the easier tracks, 43 have a steady tempo: BPM 43, beat 1 40, first drop 39, start 35. Five of those tracks start a number of bars before the drop that isn't a multiple of four, so the 4-bar rule can't find their start.
+The one wrong tempo is a slow track at 88 BPM. The beat model heard it at double speed, and the lean away from 80 to 95 BPM kept it there, with high certainty.
+
+The broken sets have loose, played-sounding beats and are much harder:
+
+| | Unseen | Build |
+|---|---|---|
+| Tempo right | 29 of 30 | 30 of 30 |
+| Right tempo, but marked unsure | 13 | 10 |
+| First choice of drop right | 20 of 30 | 20 of 30 |
+| Drop among the best three | 21 of 30 | 22 of 30 |
+| Start right | 0 of 26 | 0 of 27 |
+
+The start is never found on them. The one wrong tempo there was halved, and wasn't marked unsure.
+
+On set `2`, the easier tracks, 43 have a steady tempo: BPM 43, beat 1 40, first choice of drop 39, start 35. It claims 31 first drops, all right. Five of those tracks start a number of bars before the drop that isn't a multiple of four, so the 4-bar rule can't find their start.
 
 Beat 1 can be wrong while its certainty is high, and the drop and start then move with it.
 

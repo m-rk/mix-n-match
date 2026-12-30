@@ -11,6 +11,8 @@ HOP = 64 / 22050.0
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "weights.json")) as _f:
     WEIGHTS = json.load(_f)
 CLAIM = 0.8  # how sure a drop has to be before we say there is one
+LEAN = 8.0  # how much better 80 to 95 BPM has to look than its double, when the double is what was heard
+SECOND_LOOK = True  # whether to search the whole track for a tempo when the hits don't line up with the one heard
 
 
 def db(x):
@@ -104,12 +106,17 @@ def tempo_clues(z, T, p):
 
 
 def check_tempo(z, g):
-    """Weighs the tempo against its half and double. Returns the best grid and how sure."""
+    """Weighs the tempo against its half and double. Returns the best grid and how sure.
+
+    Broken beats at 160 to 190 can look like half that, so halving one takes more than a slight edge.
+    """
     w, picks = WEIGHTS["tempo"], []
+    heard = 60 / g["T"]
     for T, p in ((g["T"], g["p"]), (g["T"] / 2, g["p"] % (g["T"] / 2)), (g["T"] * 2, g["p"]), (g["T"] * 2, g["p"] + g["T"])):
         c = tempo_clues(z, T, p) if 60 <= 60 / T <= 200 else None
         if c is not None:
-            picks.append(((c / w["scale"]) @ w["weight"], T, p))
+            lean = LEAN if heard >= 95 and 80 <= 60 / T < 95 else 0
+            picks.append(((c / w["scale"]) @ w["weight"] - lean, T, p))
     if not picks:
         return g, 0.0
     v = np.array([q[0] for q in picks])
@@ -118,6 +125,37 @@ def check_tempo(z, g):
     T = picks[best][1]
     sure = sum(a for a, q in zip(p, picks) if q[1] == T) / p.sum()  # both ways of halving are the same tempo
     return dict(g, bpm=60 / T, T=T, p=picks[best][2]), float(sure)
+
+
+def search_tempo(z, g):
+    """A second look for when the hits line up poorly with g: the tempo that fits the whole track's hits far better, or None.
+
+    It finds the tempo, or its half or double, but not where the beats fall.
+    """
+    e = hits(z)
+    ours = max(pile(e, g["T"] * (1 + s))[0] for s in np.linspace(-5e-5, 5e-5, 5))
+    if ours >= 2.5:
+        return None
+    n = 1 << int(np.ceil(np.log2(len(e) * 2)))
+    wave = np.abs(np.fft.rfft(e - e.mean(), n))
+    f = np.exp(np.arange(0, np.log(200 / 60), 1.5e-4))  # beats a second, 60 to 200 BPM
+    fits = sum(np.interp(f * k * HOP * n, np.arange(len(wave)), wave) / np.sqrt(k) for k in (1, 2, 3, 4, 6, 8))
+    likely = []
+    for i in np.argsort(-fits):
+        if all(abs(f[i] / q - 1) > 0.01 for q in likely):
+            likely.append(f[i])
+        if len(likely) == 6:
+            break
+    best = (0.0, 0.0)
+    for T in 1 / np.array(likely):
+        for span, num in ((0.0006, 81), (0.00002, 21)):
+            s, T = max((pile(e, t)[0], t) for t in T * (1 + np.linspace(-span, span, num)))
+        best = max(best, (s, T))
+    if ours >= 0.7 * best[0]:
+        return None
+    bpm = 60 / best[1]
+    T = 60 / (round(bpm) if abs(bpm - round(bpm)) < 0.03 else bpm)
+    return dict(g, bpm=60 / T, T=T, p=pile(e, T)[1])
 
 
 def beat_one(z, g):
@@ -170,18 +208,71 @@ def drop_clues(B, b):
         np.maximum(soon, -15) / 10, np.clip(later - soon, -12, 12) / 10, [max(full(soon), -20) / 10]])
 
 
-def drops(B):
-    """Every likely drop as (bar, certainty). The first one is our choice, then the next most likely."""
+def bar_clues(B):
+    """The same clues for every bar that could be the first drop, so the bars can be weighed against each other. Returns (bars, clues)."""
+    b = np.arange(4, len(B["lo"]) - 6)
+    if len(b) < 5:
+        return b[:0], np.zeros((0, len(WEIGHTS["first_drop"]["weight"])))
+    mid = lambda q, a, z: np.array([np.median(B[q][max(0, k + a) : k + z]) for k in b])
+    up = {q: mid(q, 0, 8) - mid(q, -4, 0) for q in ("bass", "hi", "mid", "snap")}
+    beat = np.minimum(B["beat"], 20) / 10
+    beat = np.array([np.median(beat[k : k + 8]) - np.median(beat[k - 4 : k]) for k in b])
+    soon, later = (np.minimum(mid("bass", a, z), mid("hi", a, z)) for a, z in ((0, 4), (4, 8)))
+    quiet = np.zeros(len(b))  # how long the bass has been away, up to 16 bars
+    for i, k in enumerate(b):
+        j = k - 1
+        while j >= 0 and k - 1 - j < 16 and B["bass"][j] < -8:
+            j -= 1
+        quiet[i] = (k - 1 - j) / 16
+    lift = np.clip(up["bass"], 0, 15) / 15 + np.clip(up["hi"], 0, 8) / 8 + np.clip(up["snap"], 0, 0.6) / 0.6
+    change = np.abs(np.clip(up["bass"], -15, 15)) / 15 + np.abs(np.clip(up["hi"], -8, 8)) / 8 + np.abs(np.clip(up["snap"], -0.6, 0.6)) / 0.6
+    peak = np.array([change[i] * (change[i] >= change[max(0, i - 1) : i + 2].max()) for i in range(len(b))])
+
+    def on(m):  # do the track's other big changes fall on the same line as this bar, counting in m bars?
+        s = np.array([peak[b % m == r].sum() for r in range(m)])
+        s = s / max(1e-6, s.sum())
+        return np.minimum((s[b % m] - peak / max(1e-6, peak.sum())) * 2, 1)
+
+    beats = np.where(B["beat"] > WEIGHTS["beat_depth"])[0]
+    first = int(beats[0]) if len(beats) else 0
+    far = np.clip(np.log2(np.maximum(b - first, 1) / 32), -4, 3)  # 0 at 32 bars in
+    before = [lift[: i - 7].max() if i > 7 else 0 for i in range(len(b))]
+    after = [lift[i + 8 :].max() if i + 8 < len(b) else 0 for i in range(len(b))]
+    return b, np.stack([
+        np.clip(up["bass"], -12, 12) / 10, np.clip(up["hi"], -12, 12) / 10, np.clip(up["mid"], -12, 12) / 10, np.clip(up["snap"], -1, 1),
+        np.clip(beat, -1.5, 1.5), np.clip(B["bass"][b] - B["bass"][b - 1], -12, 12) / 10,
+        np.maximum(mid("bass", 0, 8), -15) / 10, np.maximum(mid("hi", 0, 8), -15) / 10, mid("snap", 0, 8), np.clip(later - soon, -6, 12) / 10, quiet,
+        on(4), on(8), on(16), far / 2, far**2 / 4, before, after, lift, (b - first) % 4 == 0, (b - first) % 8 == 0], 1).astype(float)
+
+
+def first_drop(B):
+    """The three likeliest places for the first drop as (bar, certainty). Every bar competes with the others, and with there being no drop."""
+    w = WEIGHTS["first_drop"]
+    b, X = bar_clues(B)
+    v = np.r_[X @ w["weight"], w["none"]]
+    p = np.exp(v - v.max())
+    p = p / p.sum()
+    best = []
+    for i in np.argsort(-p[:-1]):
+        if all(abs(b[i] - k) > 1 for k, _ in best):
+            best.append((int(b[i]), float(p[i])))
+        if len(best) == 3:
+            break
+    return best
+
+
+def drops(B, cap=1.0):
+    """The drops we claim, first one first, and the three likeliest places for the first. No drop is surer than cap."""
+    best = [(b, min(p, cap)) for b, p in first_drop(B)]
+    if not best or best[0][1] < CLAIM:
+        return [], best
     n, w = len(B["lo"]), WEIGHTS["drops"]
     v = np.full(n, -99.0)
     for b in range(4, n - 6):
         v[b] = (drop_clues(B, b) - w["mean"]) / w["scale"] @ w["weight"] + w["bias"]
     p = 1 / (1 + np.exp(-v))
-    peaks = [(b, float(p[b])) for b in range(4, n - 6) if p[b] == p[max(0, b - 3) : b + 4].max() and p[b] > 0.005]
-    sure = [q for q in peaks if q[1] >= CLAIM]
-    if not sure:
-        return [], sorted(peaks, key=lambda q: -q[1])
-    return sure, [sure[0]] + sorted((q for q in peaks if q != sure[0]), key=lambda q: -q[1])
+    more = [(b, min(float(p[b]), cap)) for b in range(best[0][0] + 8, n - 6) if p[b] == p[max(0, b - 3) : b + 4].max()]
+    return [best[0]] + [q for q in more if q[1] >= CLAIM], best
 
 
 def start(B, drop):
@@ -198,12 +289,17 @@ def judge(z):
     if g is None:
         return None
     g, tempo_sure = check_tempo(z, g)
+    other, placed = search_tempo(z, g) if SECOND_LOOK else None, 1.0
+    if other:  # the beat model lost its way: offer the tempo as a guess, and don't trust where the beats fall
+        g, tempo_sure = check_tempo(z, other)
+        tempo_sure, placed = min(tempo_sure, 0.75), 0.4
     one, sure = beat_one(z, g)
+    sure = min(sure, placed)
     edge, B = bars(z, g, one)
-    found, best = drops(B)
+    found, best = drops(B, min(tempo_sure, placed))
     r = dict(g, bpm_sure=tempo_sure, one=one, one_sure=sure, edge=edge, bars=B, drops=[dict(time=float(edge[b]), bar=b, sure=p) for b, p in found],
-             best=[dict(time=float(edge[b]), bar=b, sure=p) for b, p in best[:3]], start=None)
-    if found:
-        b = start(B, found[0][0])
+             best=[dict(time=float(edge[b]), bar=b, sure=p) for b, p in best], start=None)
+    if best:  # only as sure as the drop it's counted from
+        b = start(B, best[0][0])
         r["start"] = None if b is None else float(edge[b])
     return r

@@ -6,6 +6,7 @@ Sets: 1 and 2 are the first, easier tracks. Each harder set comes in two halves:
 and leave the other unseen until the end.
     tempo-build, tempo-unseen   20 each: 12 fast with sparse or half-time drums, 8 slow that mustn't be doubled
     drops-build, drops-unseen   30 each: bass through the build, quieter first drop, short gap, false drop, no drop
+    broken-build, broken-unseen 30 each: loose broken beats at 160 to 180, shuffled two-step, breaks, and slow ones with quick hats
 """
 import json
 import sys
@@ -152,6 +153,41 @@ def hard_tempo(r, i):
     return ("fast " if fast else "slow ") + pattern, pattern, round(bpm) if r.random() < 0.6 else round(bpm, 2), hats, s
 
 
+def loose_beat(r, kind):
+    """Two bars of a played-sounding beat, as (sound, step of 32, loudness): main hits, quiet ghost hits, and uneven hats."""
+    hits = []
+    for bar in (0, 16):
+        if kind == "two-step":
+            kicks, snares = [0, int(r.choice([10, 10, 11, 7]))], [4, 12]
+        elif kind == "slow":
+            kicks, snares = [0, int(r.choice([7, 10])), int(r.choice([8, 10]))], [4, 12]
+        elif kind == "half":
+            kicks, snares = [0, int(r.choice([6, 10, 11]))], [8]
+        else:
+            kicks, snares = [0] * int(bar == 0 or r.random() < 0.7) + [int(r.choice([10, 10, 11, 6]))], [4, int(r.choice([12, 12, 12, 14]))]
+            if r.random() < 0.3:
+                kicks.append(int(r.choice([2, 3, 13])))
+        hits += [("kick", bar + k, r.uniform(0.75, 0.95)) for k in sorted(set(kicks))]
+        hits += [("snare", bar + k, r.uniform(0.32, 0.45)) for k in snares]
+        ghosts = r.choice([1, 3, 6, 7, 9, 11, 14, 15], int(r.integers(1, 5)), replace=False)
+        hits += [("snare", bar + int(k), r.uniform(0.05, 0.16)) for k in ghosts]
+        every = 1 if kind == "slow" else int(r.choice([1, 2, 2]))
+        lean = int(r.choice([4, 8]))  # the hats' loud step: every beat, or every other
+        hits += [("hat", bar + k, r.uniform(0.7, 1.0) if k % lean == 2 % lean else r.uniform(0.15, 0.7)) for k in range(0, 16, every)]
+    return hits
+
+
+def broken(r, i):
+    """20 of 30 at 160 to 180, 5 shuffled two-step, 2 breaks, 3 slow ones with quick hats that mustn't be doubled."""
+    k = i % 10
+    kind = "half" if k in (2, 5) else "loose" if k < 6 or k == 6 and i % 20 < 10 else ["two-step", "two-step", "breaks", "slow"][k - 6]
+    lo, hi = {"half": (165, 176), "loose": (162, 178), "two-step": (129, 137), "breaks": (126, 140), "slow": (80, 95)}[kind]
+    bpm = r.uniform(lo, hi)
+    swing = r.uniform(0.25, 0.65) if kind == "two-step" else r.uniform(0, 0.2)
+    case, plan = hard_drops(r, int(r.choice([0, 0, 1, 2, 3, 4, 5, 7])))
+    return f"{kind}, {case}", round(bpm) if r.random() < 0.8 else round(bpm, 2), swing, plan, loose_beat(r, kind), loose_beat(r, kind)
+
+
 def track(r, style, hard=None, plan=None):
     """The sound, and the right answers. A plan, if given, is used instead of making one up."""
     (lo, hi), pattern = STYLES.get(style, ((0, 0), "four"))
@@ -163,12 +199,14 @@ def track(r, style, hard=None, plan=None):
     tonic, minor = int(r.integers(12)), bool(r.random() < 0.68)
     scale, kit = MINOR if minor else MAJOR, Kit(r)
     swing = r.uniform(0.0, 0.3) if style in ("garage", "hiphop", "house") and r.random() < 0.6 else 0
-    case, hatstep = style, None
+    case, hatstep, played = style, None, None
     if hard:
         drift = 0.0
         if hard[0] == "tempo":
             case, pattern, bpm, hatstep, plan = hard_tempo(r, hard[1])
             swing = r.uniform(0, 0.25) if case.startswith("slow") and r.random() < 0.5 else 0
+        elif hard[0] == "broken":
+            case, bpm, swing, plan, *played = broken(r, hard[1])
         else:
             case, plan = hard_drops(r, hard[1])
     elif plan:
@@ -230,6 +268,13 @@ def track(r, style, hard=None, plan=None):
             b = bar + k
             d = prog[b % 4]
             chord = [note(d, 2), note(d + 2, 2), note(d + 4, 2)] + ([note(d + 6, 2)] if r.random() < 0.3 else [])
+            if played and play in ("full", "kick", "hats"):
+                for what, s, g in played[int(full)]:  # one beat for the drop, another for the rest
+                    if s // 16 == k % 2 and (play == "full" or what == play.replace("hats", "hat")):
+                        put(drums, getattr(kit, what), step(b, s % 16) + r.normal(0, 0.006), g * (hatg * 1.2 if what == "hat" else 1))
+                        if what == "kick":
+                            kicks.append(step(b, s % 16))
+                play = "played"
             if play in ("full", "kick"):
                 for s in K:
                     put(drums, kit.kick, step(b, s), 0.85)
@@ -247,10 +292,10 @@ def track(r, style, hard=None, plan=None):
                 if k == n - 1 and r.random() < 0.7 and o.get("fill", True):
                     for s in (12, 13, 14, 15):
                         put(drums, kit.snare, step(b, s), 0.12 + 0.05 * (s - 12))
-            elif name == "break" and r.random() < 0.35:
+            elif name == "break" and play != "played" and r.random() < 0.35:
                 for s in range(0, 16, 4):
                     put(drums, kit.hat, step(b, s), hatg * 0.6)
-            elif name == "build":
+            elif name == "build" and play != "played":
                 v = (k + 1) / n
                 for s in range(0, 16, 4 if v <= 0.5 else 2 if v <= 0.75 else 1):
                     put(drums, kit.snare, step(b, s), 0.06 + 0.22 * v * (1 if s % 4 == 0 else 0.7))
@@ -312,7 +357,8 @@ def track(r, style, hard=None, plan=None):
         drops=[s["time"] for s in truth if s["name"] == "drop"], sections=truth)
 
 
-SETS = {"1": (1, None), "2": (2, None), "tempo-build": (11, "tempo"), "tempo-unseen": (12, "tempo"), "drops-build": (13, "drops"), "drops-unseen": (14, "drops")}
+SETS = {"1": (1, None), "2": (2, None), "tempo-build": (11, "tempo"), "tempo-unseen": (12, "tempo"), "drops-build": (13, "drops"), "drops-unseen": (14, "drops"),
+        "broken-build": (15, "broken"), "broken-unseen": (16, "broken")}
 
 
 def make(which, i):

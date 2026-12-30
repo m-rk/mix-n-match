@@ -28,11 +28,12 @@ def one(f):
     near = lambda a, b: abs(a - b) < 0.1
     got, true = [d["time"] for d in r["drops"]], t["drops"]
     if true:
-        q["first"] = bool(got and near(got[0], true[0]))
+        q["first"] = bool(r["best"] and near(r["best"][0]["time"], true[0]))  # our first choice, claimed or not
         q["three"] = any(near(d["time"], true[0]) for d in r["best"])
         q["all"] = len(got) == len(true) and all(map(near, got, true))
     else:
         q["first"] = q["three"] = q["all"] = not got
+    q["claimed"], q["claim_right"] = bool(got), bool(got and true and near(got[0], true[0]))
     q["start"] = None if not true else r["start"] is not None and near(r["start"], t["start"])
     return q
 
@@ -49,6 +50,7 @@ def main(files, verbose):
     print(f"grid within 10 ms {sum(r.get('grid', 99) < 10 for r in S)}, beat 1 {n('one')}")
     none = [r for r in S if not r["truth"]["drops"]]
     print(f"first drop {n('first')}, in the best three {n('three')}, every drop {n('all')}. No drop in {len(none)}, and one claimed in {sum(not r['first'] for r in none)}")
+    print(f"first drop claimed, so at least 80% sure: {n('claimed')}, and right on {n('claim_right')} of those")
     ok = [r for r in S if r["truth"]["drops"] and r.get("first")]
     print(f"start {n('start')} of {sum(bool(r['truth']['drops']) for r in S)}. Where the first drop is right: {n('start', ok)} of {len(ok)}")
     if verbose:
