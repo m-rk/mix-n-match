@@ -50,17 +50,18 @@ The `unseen` sets were listened to and scored after the rules were fixed. The `b
 
 The one wrong tempo is a slow track at 88 BPM. The beat model heard it at double speed, and the lean away from 80 to 95 BPM kept it there, with high certainty.
 
-The broken sets have loose, played-sounding beats and are much harder:
+The broken sets have loose, played-sounding beats and are harder:
 
 | | Unseen | Build |
 |---|---|---|
-| Tempo right | 29 of 30 | 30 of 30 |
-| Right tempo, but marked unsure | 13 | 10 |
-| First choice of drop right | 20 of 30 | 20 of 30 |
-| Drop among the best three | 21 of 30 | 22 of 30 |
-| Start right | 0 of 26 | 0 of 27 |
+| Tempo right | 27 of 30 | 29 of 30 |
+| Right tempo, but marked unsure | 2 | 2 |
+| First choice of drop right | 19 of 30 | 21 of 30 |
+| Drop among the best three | 22 of 30 | 27 of 30 |
+| First drop claimed, and right | 3 of 3 | 5 of 6 |
+| Start right | 22 of 26 | 24 of 27 |
 
-The start is never found on them. The one wrong tempo there was halved, and wasn't marked unsure.
+Every wrong tempo there was halved, and one wasn't marked unsure. The scores first given here were wrong, because the made-up tracks were at fault: their drums stopped after the first bar of each section. The second look was worked out on those tracks, and hasn't been shown to help on proper ones.
 
 On set `2`, the easier tracks, 43 have a steady tempo: BPM 43, beat 1 40, first choice of drop 39, start 35. It claims 31 first drops, all right. Five of those tracks start a number of bars before the drop that isn't a multiple of four, so the 4-bar rule can't find their start.
 

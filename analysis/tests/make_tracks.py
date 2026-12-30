@@ -264,8 +264,9 @@ def track(r, style, hard=None, plan=None):
         K, H = PATTERNS[o.get("pattern", pattern)]
         full = name == "drop"
         play = o.get("drums", "full" if name in ("intro", "groove", "outro", "drop") else "none")
+        whole = play
         for k in range(n):
-            b = bar + k
+            b, play = bar + k, whole
             d = prog[b % 4]
             chord = [note(d, 2), note(d + 2, 2), note(d + 4, 2)] + ([note(d + 6, 2)] if r.random() < 0.3 else [])
             if played and play in ("full", "kick", "hats"):
