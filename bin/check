@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# The repo's one check: every test, then the player's build. It stops at the first failure.
+# It needs no network and installs nothing. A missing tool is a failure, never a skip.
+# Python tests use the first of these: the Python in MNM_PYTHON, the one in mix-n-match/checks in your data folder, python3.
+# They need numpy, soundfile and pytest. The M4A tests also need PyAV and may skip without it. No other test may skip.
+# The browser checks in player/tests need Playwright, so they're run by hand. See README.md.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+stop() { echo "CHECK FAILED: $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || stop "$1 isn't installed. $2"; }
+tests() { find . \( -name .git -o -name node_modules -o -name '.venv*' \) -prune -o -type f -name "$1" -print0; }
+
+need python3 "The player's build uses it."
+py=${MNM_PYTHON:-}
+if [ -z "$py" ]; then
+  py=${XDG_DATA_HOME:-${HOME:-}/.local/share}/mix-n-match/checks/bin/python
+  [ -x "$py" ] || py=python3
+fi
+
+ran=0
+while IFS= read -r -d '' t; do
+  need node "The JavaScript tests use it."
+  echo "== $t"
+  node "$t" </dev/null || stop "$t"
+  ran=$((ran + 1))
+done < <(tests '*.test.js')
+[ "$ran" -gt 0 ] || stop "found no JavaScript tests. There should be some."
+
+pytests=()
+while IFS= read -r -d '' t; do pytests+=("$t"); done < <(tests 'test_*.py')
+if [ "${#pytests[@]}" -eq 0 ]; then
+  echo "== no Python tests yet"
+else
+  echo "== ${#pytests[@]} Python test file(s), with $py"
+  need "$py" "The Python tests use it."
+  missing=
+  for m in numpy soundfile pytest; do "$py" -I -c "import $m" 2>/dev/null || missing="$missing $m"; done
+  [ -z "$missing" ] || stop "the Python tests need:$missing. $py doesn't have that. Set MNM_PYTHON to a Python that does."
+  out=$(mktemp); trap 'rm -f "$out"' EXIT
+  "$py" -I -B -m pytest -q -rs -p no:cacheprovider "${pytests[@]}" </dev/null 2>&1 | tee "$out" || stop "the Python tests, with $py"
+  odd=$(grep '^SKIPPED' "$out" | grep -v "could not import 'av'" || true)
+  [ -z "$odd" ] || stop "a Python test was skipped that shouldn't be: $odd"
+fi
+
+echo "== build the player"
+python3 player/build.py || stop "the player's build"
+[ -s player/mix-n-match.html ] || stop "the build made no page"
+echo "All checks passed."
