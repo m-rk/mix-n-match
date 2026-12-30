@@ -14,6 +14,10 @@ Then open `player/mix-n-match.html` in Chrome. It works without an internet conn
 
 "To check" shows how fixes will look. They're examples: accepting one changes nothing outside the page.
 
+## Track analysis
+
+`analysis/` works out a track's BPM, grid, drops and start, with how sure it is of each. The player doesn't use it yet. See `analysis/README.md`.
+
 ## Tests
 
 ```

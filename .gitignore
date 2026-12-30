@@ -12,3 +12,5 @@ rekordbox*.xml
 *.pdb
 *.edb
 PIONEER/
+__pycache__/
+*.npz
