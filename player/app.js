@@ -9,9 +9,10 @@ const plural=(n,w)=>n+" "+w+(n===1?"":"s");
 function away(x){const beats=Math.max(1,Math.ceil(x*4-1e-6));return beats>=4?plural(Math.ceil(beats/4),"bar"):plural(beats,"beat")}
 const pips=x=>{const b=Math.min(8,Math.ceil(x*4-1e-6));let s="";for(let k=0;k<8;k++)s+=`<i class="${k<8-b?"":"f"}${k===3?" o":""}"></i>`;return`<div class="pips" aria-hidden="true">${s}</div>`};
 const mixAt=m=>{let k=0;MOVES.forEach(v=>{if(m>=v[0]-1e-6)k=v.mix});return k};
+const names=()=>SET.length>6?SET.slice(0,5).map(t=>t.name).join(", then ")+`, and ${SET.length-5} more.`:SET.map(t=>t.name).join(", then ")+".";
 function next(m){
-  if(m>=M1-1e-6)return`<p class="top2"><span>The set is done</span></p><h1>Now try it on your decks</h1><p class="do">Watch a mix again if you like, then play tracks of your own and make the same moves.</p>`;
-  if(!P.run&&m<=M0+1e-6)return`<p class="top2"><span>Before you start</span></p><h1>${plural(SET.length,"track")}, ${plural(Math.round(secs(M1)/60),"minute")}</h1><p class="do">${SET.map(t=>t.name).join(", then ")}.</p><p class="why"><b>Sound:</b> use headphones or speakers. Phone and laptop speakers lose the bass.</p>`;
+  if(m>=M1-1e-6)return`<p class="top2"><span>The set is done</span></p><h1>Now try it on your decks</h1><p class="do">Watch a mix again if you like, then ${REAL?"make the same moves with these tracks":"play tracks of your own and make the same moves"}.</p><p class="why"><b>Time lost:</b> ${P.lost().lost_ms} ms in ${plural(Math.round(secs(M1)/60),"minute")}${P.lost().skipped_ms===null?"":`. <b>Sound dropped:</b> ${P.lost().skipped_ms} ms`}${COUNT.waits?`, and ${plural(COUNT.waits,"wait")} for a track`:""}.</p>`;
+  if(!P.run&&m<=M0+1e-6)return`<p class="top2"><span>Before you start</span></p><h1>${plural(SET.length,"track")}, ${plural(Math.round(secs(M1)/60),"minute")}</h1><p class="do">${names()}</p><p class="why"><b>Sound:</b> use headphones or speakers. Phone and laptop speakers lose the bass.</p>`;
   let{i,on,over}=place(m),fin="",v=MOVES[i],h="",dots="";
   if(over)return`<p class="top2"><span>${MIXES.length===1?"The mix is":"All mixes"} done</span></p><h1>${SET[SET.length-1].name} <em>plays out</em></h1><p class="do">It’s at its own ${SET[SET.length-1].bpm} BPM, on its own.</p>`;
   if(on&&v[1]-v[0]>1&&i+1<MOVES.length&&v[1]===MOVES[i+1][0]&&v[1]-m<=2){fin=`Finishing ${v[3].toLowerCase()}`;i++;v=MOVES[i];on=false}
@@ -27,8 +28,8 @@ function lights(m){
 }
 const move=(id,x,y,r)=>{const v=`translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`+(r===undefined?"":` rotate(${r.toFixed(1)}deg)`);if(cacheEl["t"+id]!==v){cacheEl["t"+id]=v;document.getElementById(id).style.transform=v}};
 function paint(){
-  tend();mini();
-  if(P.run&&P.ctx.state==="running"){const m=P.now();if(m>=M1-.002){P.pause();P.m=M1;focus=null}}
+  tend();mini();P.tick();
+  if(P.run&&P.ctx.state==="running"){const m=P.now();if(m>=M1-.002){P.pause();P.m=M1;focus=null;if(REAL)tell({tracks:SET.length,mixes:MIXES.length,set_s:Math.round(secs(M1)),...P.lost()})}}
   const m=P.now(),L=lights(m);
   if(G){
     const x=G.X(m),w=Math.ceil(G.X(M1)),view=G.W-G.L,off=Math.min(0,Math.max(view-G.X(M1),view*.36-x));
@@ -37,7 +38,7 @@ function paint(){
       const b=L.on.has("1"+k)||L.on.has("2"+k);if(cacheEl["b"+k]!==b){cacheEl["b"+k]=b;document.getElementById("lab-"+k).classList.toggle("b",b)}}
     const p=place(m);MOVES.forEach((v,i)=>{const c=i===p.i&&!p.over?"on":m>=v[1]?"done":"";if(cacheEl["f"+i]!==c){cacheEl["f"+i]=c;$("#f"+i).setAttribute("class","flag "+c);$("#z"+i).setAttribute("class","zone "+c)}});
   }
-  set("#desk",mixer(m,L,small(),!!P.run));set("#jogs",jogs(small()));for(const d of[1,2]){const t=held(d,m);move("jog"+d,0,0,t?Math.max(0,Math.min(m,t.to)-t.from)*360%360:0)}titles(m);if(ready||waiting!==null){const h=waiting!==null?`<p class="top2"><span>One moment</span></p><h1>Making the music…</h1><p class="do">It carries on by itself.</p>`:next(m),w=h.indexOf('<p class="why">');set("#next",w<0?h:h.slice(0,w));set("#why",w<0?"":h.slice(w))}
+  set("#desk",mixer(m,L,small(),!!P.run));set("#jogs",jogs(small()));for(const d of[1,2]){const t=held(d,m);move("jog"+d,0,0,t?Math.max(0,Math.min(m,t.to)-t.from)*360%360:0)}titles(m);if(ready||waiting!==null){const h=waiting!==null?`<p class="top2"><span>One moment</span></p><h1>${REAL?"Getting the track ready…":"Making the music…"}</h1><p class="do">It carries on by itself.</p>`:next(m),w=h.indexOf('<p class="why">');set("#next",w<0?h:h.slice(0,w));set("#why",w<0?"":h.slice(w))}
   const b=Math.min(M1-1,Math.floor(m+1e-6)),q=Math.floor((m-Math.floor(m+1e-6)+1e-6)*4)+1;set("#count",`<span class="wide">${pace(m).toFixed(1)} BPM · </span>Bar <b>${b}</b>, beat <b>${Math.min(4,q)}</b>`);
   
   set("#play",(P.run?icon("M5 3v10M11 3v10")+"Pause":icon("M5 3l8 5-8 5z")+(m>=M1?"Play again":m>M0?"Play on":"Play"))+"<kbd>Space</kbd>");
@@ -49,7 +50,7 @@ function loop(){paint();requestAnimationFrame(loop)}
 function titles(m){for(const d of[1,2]){const t=held(d,m);let h="",p="Nothing loaded yet";if(t){h=t.name;const mix=MIXES.find(x=>m>=x.s-READY&&m<x.s+x.bars),r=t.bpm*(1+val(d,"tempo",m)),st=m<t.from?"Getting ready":m>=t.to?"Finished":mix?(mix.o===t?"Going out":"Coming in"):"Playing";
   p=st+`<span class="wide"> · ${t.wheel}, ${t.key} · ${Math.abs(r-t.bpm)<.05?t.bpm+" BPM":`${t.bpm} BPM, ${r<t.bpm?"slowed":"sped up"} to ${r.toFixed(1).replace(".0","")}`}</span>`}
   set("#n"+d,h||"–");set("#p"+d,p);set("#s"+d,h||"–")}
-  const i=mixAt(m),here=m>=MIXES[i].s-READY-LEAD-.01&&m<MIXES[i].s+MIXES[i].bars;set("#where",here?`Mix ${i+1} of ${MIXES.length}`:`${plural(SET.length,"made-up track")}, ${plural(MIXES.length,"mix").replace("mixs","mixes")}`);$("#nextmix").disabled=!MIXES.some(x=>x.s-READY-LEAD>m+.01)}
+  const i=mixAt(m),here=m>=MIXES[i].s-READY-LEAD-.01&&m<MIXES[i].s+MIXES[i].bars;set("#where",here?`Mix ${i+1} of ${MIXES.length}`:`${plural(SET.length,REAL?"track":"made-up track")}, ${plural(MIXES.length,"mix").replace("mixs","mixes")}`);$("#nextmix").disabled=!MIXES.some(x=>x.s-READY-LEAD>m+.01)}
 const LEAD=2; // bars to get ready in
 async function go(i,play){focus=i;const m=Math.max(M0,MOVES[i][0]-LEAD);if(play)playAt(m);else{P.pause();P.m=m}}
 const toggle=()=>{if(waiting!==null){P.m=waiting;waiting=null;return}if(!ready)return;if(P.run)P.pause();else playAt(P.m>=M1-.01?M0:P.m)};
@@ -59,8 +60,8 @@ function chips(){$("#full").setAttribute("aria-pressed",P.speed===1);$("#half").
 const small=()=>innerWidth<760;
 // Keep room below the picture for the longest text in this set, so the picture never changes height while it plays
 function room(){const N=$("#next"),Y=$("#why");N.style.minHeight=Y.style.minHeight="";if(small())return;
-  const box=document.createElement("div");box.style.cssText=`position:absolute;visibility:hidden;left:0;top:0;width:${N.clientWidth}px`;const names=SET.map(t=>t.name).join(", then ")+".";
-  const a=MOVES.map(v=>[v[3]+" in 29 bars",v[4]]).concat([["Tracks",names]]).map(([t,d])=>`<div class="ra"><p class="top2"><span>x</span></p><h1>${t}</h1><div class="pips"></div><p class="do">${d}</p></div>`),b=MOVES.map(v=>`<div class="rb"><p class="why"><b>Why this mix:</b> ${v[5]}</p></div>`);
+  const box=document.createElement("div");box.style.cssText=`position:absolute;visibility:hidden;left:0;top:0;width:${N.clientWidth}px`;const all=names();
+  const a=MOVES.map(v=>[v[3]+" in 29 bars",v[4]]).concat([["Tracks",all]]).map(([t,d])=>`<div class="ra"><p class="top2"><span>x</span></p><h1>${t}</h1><div class="pips"></div><p class="do">${d}</p></div>`),b=MOVES.map(v=>`<div class="rb"><p class="why"><b>Why this mix:</b> ${v[5]}</p></div>`);
   box.innerHTML=a.concat(b).join("");document.body.append(box);const most=c=>Math.max(...[...box.querySelectorAll(c)].map(e=>e.getBoundingClientRect().height));const A=most(".ra"),B=most(".rb");box.remove();
   N.style.minHeight=Math.ceil(A+parseFloat(getComputedStyle(N).paddingTop))+"px";Y.style.minHeight=Math.ceil(B+parseFloat(getComputedStyle(Y).paddingTop)+4)+"px"}
 function size(){if(!SET.length)return;for(const k in cacheEl)delete cacheEl[k];const e=$("#score");e.innerHTML="";room();const h=small()?Math.max(204,Math.min(290,innerHeight*.312)):Math.max(330,e.clientHeight);G=buildScore(e.clientWidth,Math.floor(h),pk,small());
@@ -70,49 +71,57 @@ addEventListener("keydown",e=>{if(!$("#sheet").hidden){if(e.key==="Escape")shut(
 addEventListener("keyup",e=>{if(e.code==="Space"&&$("#sheet").hidden)e.preventDefault()}); // Space is always play and pause, even with a button in focus
 let was=0;addEventListener("resize",()=>{if(innerWidth===was&&small())return;was=innerWidth;size()});
 // ---- making tracks: in the background, only the ones coming up, so a long set doesn't fill the memory
-const AHEAD=3;let batch=0,busy=false,hand=null;
+const AHEAD=()=>REAL?2:3;let batch=0,busy=false,hand=null;
 const around=m=>{let i=SET.findIndex(t=>t.to>m);return i<0?SET.length-1:i};
-const needed=m=>{const i=around(m);return SET.slice(i,i+AHEAD).map(t=>t.i)};
+const needed=m=>{const i=around(m);return SET.slice(i,i+AHEAD()).map(t=>t.i)};
 const here=()=>waiting!==null?waiting:P.now();
 // Everything heard at m, or about to be, has been made
 const canPlay=m=>SET.every(t=>!(t.from<=m+1&&t.to>m)||P.has(P.speed,t.i));
+let calls=0;const pending=new Map();
 function worker(){ // the same code in the background. Where a page may not do that, it's made here instead
-  if(hand)return hand;let w=null;try{w=new Worker(URL.createObjectURL(new Blob([$("#lib").textContent+";onmessage=async e=>{({LEGS,PACE}=e.data);const{t,slow}=e.data,x=await render(t,slow,()=>0),p=peaks(x,t,slow);postMessage({x,p},[x[0].buffer,x[1].buffer])}"],{type:"text/javascript"})))}catch(e){}
-  const main=async(t,slow)=>{const x=await render(t,slow,()=>new Promise(r=>setTimeout(r)));return{x,p:peaks(x,t,slow)}};
-  return hand=async(t,slow)=>{if(!w)return main(t,slow);try{return await new Promise((ok,no)=>{w.onmessage=e=>ok(e.data);w.onerror=e=>{e.preventDefault&&e.preventDefault();no(e)};w.postMessage({t,slow,LEGS,PACE})})}catch(e){w=null;return main(t,slow)}};
+  if(hand)return hand;let w=null;try{w=new Worker(URL.createObjectURL(new Blob([$("#lib").textContent+";onmessage=async e=>{const{id,q}=e.data;if(q.LEGS)({LEGS,PACE}=q);try{const v=await job(q,()=>0);postMessage({id,v},v.x?[v.x[0].buffer,v.x[1].buffer]:[])}catch(x){postMessage({id,bad:String(x)})}}"],{type:"text/javascript"})));
+    w.onmessage=e=>{const c=pending.get(e.data.id);pending.delete(e.data.id);if(c)e.data.bad?c[1](Error(e.data.bad)):c[0](e.data.v)};w.onerror=e=>{e.preventDefault&&e.preventDefault();w=null;for(const c of pending.values())c[1](Error("no worker"));pending.clear()}}catch(e){}
+  const main=q=>job(q,()=>new Promise(r=>setTimeout(r)));
+  return hand=async(q,give=[])=>{if(!w)return main(q);try{return await new Promise((ok,no)=>{const id=++calls;pending.set(id,[ok,no]);w.postMessage({id,q},give)})}catch(e){if(w||give.length)throw e;return main(q)}};
 }
+const work=(q,give)=>worker()(q,give);
+// A track of the set, made or fetched, fitted to the set's pace
+async function fitted(t,slow){const q={t,slow,LEGS,PACE};if(!t.real)return work(q);const pcm=await decoded(t.k);return work({...q,pcm,sr:SR},pcm.map(x=>x.buffer))}
 async function poke(){
   if(busy)return;busy=true;
   for(;;){const now=batch,sp=P.speed,i=needed(here()).find(i=>!P.has(sp,i));if(i===undefined)break;
-    const got=await worker()(SET[i],sp);if(now!==batch)continue; // the settings changed meanwhile
-    const c=around(here());for(const t of SET)if(t.i<c-1||t.i>c+AHEAD)P.drop(t.i);
+    let got;try{got=await fitted(SET[i],sp)}catch(e){if(now!==batch)continue;COUNT.failed++;busy=false;return broken(SET[i])}
+    if(now!==batch)continue; // the settings changed meanwhile
+    const c=around(here());for(const t of SET)if(t.i<c-1||t.i>c+AHEAD())P.drop(t.i);
     P.prepare(sp,i,got.x);if(!pk[i]){pk[i]=got.p;const e=$("#wv"+i);if(e)e.innerHTML=G.one(SET[i]);else size()}
     if(!ready){ready=true;document.body.classList.add("ready")}
     if(waiting!==null&&canPlay(waiting)){const m=waiting;waiting=null;P.play(m)}}
   busy=false;
 }
-function playAt(m){P.m=m;if(canPlay(m)){waiting=null;P.play(m)}else{if(P.run)P.pause();P.m=waiting=m}poke()}
+function broken(t){P.pause();const m=waiting;waiting=null;if(m!==null)P.m=m;$("#sheet").innerHTML=`<div class="shead"><h1 id="sheett" tabindex="-1">${esc(t.name)} can’t be read any more</h1></div><p>Its file may have moved, or the helper has stopped. If its window is closed, start mix-n-match again. If not, pick the playlist again.</p><p><button class="btn go" data-open-lists>Pick a playlist</button></p>`;delete HEARD[t.k];$("#sheet").hidden=false;page="lost";document.body.classList.add("over");$("#sheett").focus()}
+const fresh=()=>{P.fresh();COUNT.waits=COUNT.failed=0}; // count the lost time and waits from here
+function playAt(m){if(m<=M0+.01){P.pause();fresh()}P.m=m;if(canPlay(m)){waiting=null;P.play(m)}else{if(P.run)P.pause();P.m=waiting=m}poke()}
 // While it plays: get the next tracks made, and if one isn't ready in time, wait for it rather than play a hole
-let told=-1;function tend(){if(!P.run)return;const m=P.now(),i=around(m);if(i!==told){told=i;poke()}if(!canPlay(Math.max(m-.5,P.run.m))&&m<M1-1){P.pause();waiting=m;poke()}}
+let told=-1;function tend(){if(!P.run)return;const m=P.now(),i=around(m);if(i!==told){told=i;poke()}if(!canPlay(Math.max(m-.5,P.run.m))&&m<M1-1){COUNT.waits++;P.pause();waiting=m;poke()}}
 // ---- settings and the track list, over the Coach screen
 let want=structuredClone(DEFAULTS),draft=null;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const time=s=>Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");
 const card=(k,v,on,name,say,many)=>`<button class="card" role="${many?"checkbox":"radio"}" aria-checked="${on}" data-k="${k}" data-v="${v}"><b>${name}</b>${many?`<em>${on?"On":"Off"}</em>`:""}<span>${say}</span></button>`;
-const library=()=>withChoices(LIBRARY,choices);
+const library=()=>REAL?REAL.tracks:withChoices(LIBRARY,choices);
 function settingsPage(){const d=draft,g=choose(library(),d);
-  return`<div class="shead"><h1 id="sheett" tabindex="-1">What should it play?</h1><span class="sp"></span><span class="dim wide">This starts a new set.</span><button class="btn" data-shut>Cancel</button><button class="btn go" id="use" ${g.set.length>1?"":"disabled"}>Use these</button></div>
-  <div class="cols"><div class="box"><h2>Genre</h2><p>Pick as many as you like.</p><div class="row">${GENRES.map(x=>`<button class="chip" role="checkbox" aria-checked="${d.genre.includes(x)}" aria-pressed="${d.genre.includes(x)}" data-k="genre" data-v="${x}">${x}</button>`).join("")}</div>
+  return`<div class="shead"><h1 id="sheett" tabindex="-1">What should it play?</h1><span class="sp"></span><span class="dim wide">This starts a new set.</span>${REAL?'<button class="btn" data-open-lists>Other playlist</button>':""}${REAL&&!REAL.on?"":'<button class="btn" data-shut>Cancel</button>'}<button class="btn go" id="use" ${g.set.length>1?"":"disabled"}>Use these</button></div>
+  ${REAL?summary():""}<div class="cols"><div class="box"><h2>Genre</h2><p>Pick as many as you like.</p><div class="row">${genresOf(library()).map(x=>`<button class="chip" role="checkbox" aria-checked="${d.genre.includes(x)}" aria-pressed="${d.genre.includes(x)}" data-k="genre" data-v="${esc(x)}">${esc(x)}</button>`).join("")}</div>
    <h2>Harmonic tolerance</h2><p>How far the next key can be from this one.</p><div role="radiogroup" aria-label="Harmonic tolerance">${Object.entries(KEYS).map(([k,v])=>card("keys",k,d.keys===k,v[0],v[2])).join("")}</div></div>
-  <div class="box"><h2>Transitions to use</h2><p>Turn off any you don’t want to practise.</p>${Object.entries(KINDS).map(([k,v])=>card("kinds",k,d.kinds.includes(k),v.name,v.say,true)).join("")}</div>
-  <div class="box"><h2>Pace</h2><p>How soon it moves on.</p><div role="radiogroup" aria-label="Pace">${Object.entries(PACES).map(([k,v])=>card("pace",k,d.pace===k,v[0],v[1].say)).join("")}</div><h2>Tracks in the set</h2><div class="row">${[3,5,8].map(n=>`<button class="chip" role="radio" aria-checked="${d.tracks===n}" aria-pressed="${d.tracks===n}" data-k="tracks" data-v="${n}">${n}</button>`).join("")}</div></div></div>
-  <h2 class="gives">${g.set.length>1?`This plays ${plural(g.set.length,"track")}`:"Nothing to mix yet"}</h2>${g.say.map(x=>`<p class="note">${esc(x)}</p>`).join("")}<ol class="gives">${(g.set.length>1?g.set:[]).map((t,i)=>`<li><b>${esc(t.name)}</b> <span>${t.bpm} · ${t.wheel}</span>${i?`<em>${KINDS[g.mixes[i-1].kind].name}</em>`:"<em>Starts</em>"}</li>`).join("")}</ol>`}
-function listPage(){const m=here(),c=around(m),rest=library().filter(t=>!SET.some(x=>x.name===t.name)),last=SET[SET.length-1];
+  <div class="box"><h2>Transitions to use</h2><p>Turn off any you don’t want to practise.</p>${kindsFor(library()).map(k=>[k,KINDS[k]]).map(([k,v])=>card("kinds",k,d.kinds.includes(k),v.name,v.say,true)).join("")}</div>
+  <div class="box"><h2>Pace</h2><p>How soon it moves on.</p><div role="radiogroup" aria-label="Pace">${Object.entries(PACES).map(([k,v])=>card("pace",k,d.pace===k,v[0],v[1].say)).join("")}</div><h2>Tracks in the set</h2><div class="row">${[3,5,8,...(REAL?[ALL]:[])].map(n=>`<button class="chip" role="radio" aria-checked="${d.tracks===n}" aria-pressed="${d.tracks===n}" data-k="tracks" data-v="${n}">${n===ALL?"All that fit":n}</button>`).join("")}</div></div></div>
+  <h2 class="gives">${g.set.length>1?`This plays ${plural(g.set.length,"track")}`:"Nothing to mix yet"}</h2>${g.say.map(x=>`<p class="note">${esc(x)}</p>`).join("")}<ol class="gives">${(g.set.length>1?g.set:[]).map((t,i)=>`<li><b>${esc(t.name)}</b> <span>${t.bpm} · ${t.wheel}</span>${i?`<em>${KINDS[g.mixes[i-1].kind].name}</em>`:"<em>Starts</em>"}</li>`).join("")}</ol>${REAL?leftOut():""}`}
+function listPage(){const m=here(),c=around(m),rest=library().filter(t=>!SET.some(x=>idOf(x)===idOf(t))),last=SET[SET.length-1];
   const no=t=>!want.genre.includes(t.genre)?"Not a genre you picked":t.drops[0].sure<SURE?"Not sure where the drop is":!SET.some(x=>steps(x.wheel,t.wheel)<=KEYS[want.keys][1]&&Math.abs(x.bpm/t.bpm-1)<=TEMPO)?"Key or tempo too far":"Another track fitted better";
   return`<div class="shead"><h1 id="sheett" tabindex="-1">Track list</h1><span class="sp"></span><button class="btn" data-shut>Close</button></div>
-  <div class="tw"><table><thead><tr><th>Starts</th><th>Track</th><th>BPM</th><th>Key</th><th>Mix in</th><th>Why this mix</th><th></th></tr></thead><tbody>${SET.map((t,i)=>{const x=MIXES[i-1];return`<tr class="${i===c?"cur":""}"><td>${time(secs(t.from))}</td><td><b class="d${t.deck}">${esc(t.name)}</b><small>${t.genre}, on ${t.deck}</small></td><td>${t.bpm}</td><td>${t.wheel}</td><td>${x?`${x.kind}<small>${x.bars} bars</small>`:"Starts the set"}</td><td class="wy">${x?esc(x.why):""}</td><td>${x?`<button class="chip" data-mix="${i-1}">Go to mix</button>`:""}</td></tr>`}).join("")}</tbody></table></div>
-  ${NOTES_ON_SET.map(x=>`<p class="note">${esc(x)}</p>`).join("")}
-  <h2 class="gives">Not in this set</h2><ul class="gives">${rest.map(t=>`<li><b>${esc(t.name)}</b> <span>${t.bpm} · ${t.wheel}</span><em>${no(t)}</em></li>`).join("")}</ul>`}
+  <div class="tw"><table><thead><tr><th>Starts</th><th>Track</th><th>BPM</th><th>Key</th><th>Mix in</th><th>Why this mix</th><th></th></tr></thead><tbody>${SET.map((t,i)=>{const x=MIXES[i-1];return`<tr class="${i===c?"cur":""}"><td>${time(secs(t.from))}</td><td><b class="d${t.deck}">${esc(t.name)}</b><small>${esc(t.artist||t.genre)}, on ${t.deck}</small></td><td>${t.bpm}</td><td>${t.wheel}</td><td>${x?`${x.kind}<small>${x.bars} bars</small>`:"Starts the set"}</td><td class="wy">${x?esc(x.why):""}</td><td>${x?`<button class="chip" data-mix="${i-1}">Go to mix</button>`:""}</td></tr>`}).join("")}</tbody></table></div>
+  ${REAL?source():""}${NOTES_ON_SET.map(x=>`<p class="note">${esc(x)}</p>`).join("")}
+  <h2 class="gives">Not in this set</h2><ul class="gives">${rest.map(t=>`<li><b>${esc(t.name)}</b> <span>${t.bpm} · ${t.wheel}</span><em>${no(t)}</em></li>`).join("")||"<li>Every track that can be mixed is in it.</li>"}</ul>${REAL?leftOut():""}`}
 // ---- the fixes, one row for each track. Click one, or use the arrows, then accept or skip it
 const FIXES=LIBRARY.flatMap(fixesFor),choices=new Choices();let picked=null,only=0;
 const undecided=(s=0)=>FIXES.filter(x=>!choices.of(x.id)&&(!s||x.sure===s)),fix=id=>FIXES.find(x=>x.id===id);
@@ -139,18 +148,21 @@ function checkKeys(e){if(e.metaKey||e.ctrlKey||e.altKey)return;const k=e.key.toL
 // What's playing, in one line, while the table is open
 function mini(){if(page!=="check")return;const e=$("#mini"),b=$("#miniplay");if(!e||!SET.length)return;const m=here(),{i,on,over}=place(m),v=MOVES[i],t=[1,2].filter(d=>held(d,m)&&sounding(d,m)).map(d=>`<b class="d${d}">${esc(held(d,m).name)}</b>`).join(" and "),s=(t||"Nothing playing")+(over?". No more moves.":`. ${v[3]} ${on?"now":"in "+away(v[0]-m)}.`);if(e.innerHTML!==s)e.innerHTML=s;const w=P.run||waiting!==null?"Pause":"Play on";if(b.textContent!==w)b.textContent=w}
 let opener=null,page=null;
-function show(which){if(!page)opener=document.activeElement;page=which;const e=$("#sheet"),top=e.scrollTop;if(which==="settings"&&!draft)draft=structuredClone(want);e.innerHTML=which==="settings"?settingsPage():which==="check"?checkPage():listPage();e.hidden=false;e.scrollTop=top;mini();document.body.classList.add("over")}
-function shut(){$("#sheet").hidden=true;page=draft=null;document.body.classList.remove("over");if(opener)opener.focus();opener=null}
-function start(w){want=w;batch++;P.pause();waiting=null;P.clear();P.m=M0;focus=null;told=-1;pk=[];ready=false;document.body.classList.remove("ready");for(const k in cacheEl)delete cacheEl[k];plan(want,library());size();poke()}
+function show(which){if(!page)opener=document.activeElement;page=which;const e=$("#sheet"),top=e.scrollTop;if(which==="settings"&&!draft)draft=structuredClone(want);e.innerHTML=which==="playlists"?playlistsPage():which==="settings"?settingsPage():which==="check"?checkPage():listPage();e.hidden=false;e.scrollTop=top;mini();document.body.classList.add("over")}
+function shut(){if(page==="lost"||REAL&&!REAL.on||served&&!REAL)return; // nothing to go back to yet
+  $("#sheet").hidden=true;page=draft=null;document.body.classList.remove("over");if(opener)opener.focus();opener=null}
+function start(w){want=w;batch++;P.pause();fresh();waiting=null;P.clear();P.m=M0;focus=null;told=-1;pk=[];ready=false;document.body.classList.remove("ready");for(const k in cacheEl)delete cacheEl[k];plan(want,library());size();poke()}
 $("#sheet").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
-  if(b.dataset.shut!==undefined)return shut();if(b.id==="use"){const w=draft;shut();return start(w)}
+  if(b.dataset.shut!==undefined)return shut();if(b.id==="use"){const w=draft;if(REAL)REAL.on=true;shut();return start(w)}
+  if(b.dataset.openLists!==undefined){draft=null;loading=null;return show("playlists")}if(b.dataset.list!==undefined)return pickList(+b.dataset.list);if(b.id==="stoplist"){turnOf++;loading=null;return show("playlists")}
   if(b.dataset.fix)return pick(b.dataset.fix,false);if(b.dataset.only!==undefined){only=+b.dataset.only;show("check");$(`#sheet [data-only="${only}"]`).focus();return}
   if(b.id==="yes")return decide("yes");if(b.id==="no")return decide("no");if(b.id==="undo")return undo();if(b.id==="miniplay"){toggle();return mini()}if(b.id==="allsure"){choices.say(undecided(3).map(x=>x.id),"yes");return pick(picked,false)}
   if(b.dataset.mix!==undefined){const k=+b.dataset.mix;shut();return toMix(k)}
   const{k,v}=b.dataset;if(!k)return;if(k==="genre"||k==="kinds"){const a=draft[k];draft[k]=a.includes(v)?a.filter(x=>x!==v):[...a,v]}else draft[k]=k==="tracks"?+v:v;
   show("settings");const q=$(`#sheet [data-k="${k}"][data-v="${v}"]`);if(q)q.focus()});
+$("#sheet").addEventListener("input",e=>{if(e.target.id!=="find")return;const q=e.target.value.toLowerCase();$("#sheet").querySelectorAll(".lists li").forEach(l=>{l.hidden=!l.textContent.toLowerCase().includes(q)})});
 $("#sheet").addEventListener("keydown",e=>{if(e.key!=="Tab")return;const f=[...$("#sheet").querySelectorAll('button:not([disabled]):not([tabindex="-1"])')];if(!f.length)return;const a=document.activeElement;if(e.shiftKey&&a===f[0]){e.preventDefault();f[f.length-1].focus()}else if(!e.shiftKey&&a===f[f.length-1]){e.preventDefault();f[0].focus()}});
 document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>{show(b.dataset.open);$("#sheett").focus()});
 const toMix=k=>go(MOVES.findIndex(v=>v.mix===k),true);
 $("#nextmix").onclick=()=>{const m=here(),k=MIXES.findIndex(x=>x.s-READY-LEAD>m+.01);if(k>=0)toMix(k)};
-(async()=>{if(document.fonts)await document.fonts.ready;was=innerWidth;counts();size();loop();poke()})();
+(async()=>{if(document.fonts)await document.fonts.ready;was=innerWidth;counts();size();loop();if(served)openLists();else poke()})();

@@ -12,11 +12,12 @@ const LIBRARY=[
  track("Copper Hours","Disco","8A",118,3),track("Mirror Weather","Disco","9A",120,1),track("Sunday Chrome","Disco","8B",119,2),track("Peach Telephone","Disco","10A",121,3),track("Roller Door","Disco","7B",117,1,{outro:16}),track("Slow Comet","Disco","5A",116,2),
  track("Concrete Garden","Techno","6A",132,1),track("Night Freight","Techno","7A",134,2),track("Signal Mast","Techno","8A",135,1),track("Iron Weather","Techno","6B",133,3),track("Ninth Platform","Techno","5A",136,2,{intro:8}),track("Black Kettle","Techno","12A",134,1),
  track("Quiet Voltage","Techno","9A",131,3,{outro:16}),track("Borrowed Ladder","House","6A",125,1,{dropSure:.41}),track("Tin Parade","Disco","9B",122,2),track("Low Lamp","House","8A",126,3)];
-const GENRES=[...new Set(LIBRARY.map(t=>t.genre))];
+const genresOf=lib=>[...new Set(lib.map(t=>t.genre))],GENRES=genresOf(LIBRARY),idOf=t=>t.k??t.name;
 // How far apart two keys are on the wheel: 0 the same, 1 a neighbour, and so on
 function steps(a,b){const n=x=>+x.slice(0,-1),d=Math.abs(n(a)-n(b)),r=Math.min(d,12-d);return r+(a.slice(-1)===b.slice(-1)?0:1)}
 const KEYS={same:["Same key only",0,"8A into 8A"],close:["Close",1,"One step round the wheel, or the relative key"],wide:["Adventurous",2,"Two steps, for a lift in energy"],any:["Any key",12,"Some mixes will clash"]};
 const PACES={quick:["Quick",{say:"Moves on 16 bars after each drop, with the shortest mix that fits",play:16,length:1}],normal:["Normal",{say:"Plays each drop out, and takes turns between kinds of mix",play:24,length:2}],long:["Long",{say:"Plays each drop out, with the longest mix that fits",play:24,length:3}]};
+const ALL=999; // as many tracks as will mix
 const TEMPO=.04; // most a track is slowed or sped up. Every player's slider can do it
 const SURE=.5;   // a drop less sure than this isn't mixed into blind
 const DEFAULTS={genre:["House"],keys:"close",kinds:["swap","filter"],pace:"normal",tracks:5};
@@ -37,6 +38,11 @@ const KINDS={
   moves:[[0,2,"n","Bring in {n}","Press PLAY on {n} on the one. Raise its fader over 2 bars.","It starts 8 bars before its drop, so be quick.",["nplay","nfader"]],
    [4,4.25,"b","Swap the bass","On the one: LOW on {o} fully left, LOW on {n} up to 12 o’clock. Both hands, one beat.","Only one track should have the bass, even in a short mix.",["olow","nlow"]],
    [8,8.25,"o","Drop","On the one: pull fader {o} all the way down.","{N} drops here, on a new phrase. It should be alone.",["ofader"]]]},
+ blend:{name:"Plain blend",say:"16 bars. For a track with no bass at its drop",real:true,bars:16,ready:{fader:0,hi:0,mid:0,low:0,color:0},
+  lines:[["n","fader",0,8,1],["o","fader",8,16,0]],
+  how:"Cue it 16 bars before its drop. Fader down, and every knob in the middle.",
+  moves:[[0,8,"n","Bring in {n}","Press PLAY on {n} on the one. Raise its fader over 8 bars.","{N} has no bass here, so LOW can stay at 12 o’clock on both.",["nplay","nfader"]],
+   [8,16,"o","Fade out {o}","Bring fader {o} down over 8 bars, to land on the drop.","{N} drops without bass, so there’s nothing to swap. The old bass fades out with its track.",["ofader"]]]},
  filter:{name:"Filter fade",say:"16 bars. Thin out the old track, then drop",bars:16,ready:{fader:0,hi:0,mid:0,low:LEFT,color:0},
   lines:[["n","fader",0,4,1],["o","color",4,12,THREE],["o","low",12,12.25,LEFT],["n","low",12,12.25,0],["o","fader",16,16.25,0]],
   how:"Cue it at its build. Fader down, LOW fully left, HI and COLOR in the middle. Press FILTER.",
@@ -48,24 +54,33 @@ const KINDS={
 function fits(o,n,want,pace){const left=o.bars-o.leave,lead=n.drops[0].bar,P=PACES[pace][1].length;
   const ok=["swap","filter","cut"].filter(k=>want.includes(k)&&KINDS[k].bars<=left&&KINDS[k].bars<=lead);
   return ok.sort((a,b)=>P===1?KINDS[a].bars-KINDS[b].bars:KINDS[b].bars-KINDS[a].bars)}
+// The best way from one track into another, or null. A made-up track has one place to leave. A real one has several,
+// so each is tried with each kind of mix. The first drop of the next track always lands as the mix ends.
+function way(o,n,w,last){
+  if(!o.real){const kinds=fits(o,n,w.kinds,w.pace);if(!kinds.length)return null;return{kinds,leave:o.leave,score:0,kind:w.pace==="normal"&&kinds.length>1&&kinds[0]===last?kinds[1]:kinds[0]}} // take turns where there's a choice
+  const all=[];for(const kind of w.kinds){const bars=KINDS[kind].bars;if(bars>n.drops[0].bar||!suits(kind,n))continue;for(const x of waysOut(o,bars,w.pace))all.push({...x,kind,score:x.score+(w.pace==="quick"?-bars:bars)/32-(w.pace==="normal"&&kind===last?3:0)})}
+  if(!all.length)return null;all.sort((a,b)=>Math.abs(b.score-a.score)>1e-9?b.score-a.score:b.hint-a.hint||a.leave-b.leave);const x=all[0];
+  return{...x,kinds:[x.kind,...new Set(all.filter(y=>y.leave===x.leave&&y.kind!==x.kind).map(y=>y.kind))]}}
+const kindsFor=lib=>Object.keys(KINDS).filter(k=>!KINDS[k].real||lib.some(t=>t.real)); // the made-up tracks all have bass at the drop
 const listed=a=>a.length<2?a.join(""):a.slice(0,-1).join(", ")+" or "+a[a.length-1];
 // The set: start at the slowest track that fits the settings, then keep choosing the best next one.
 // A setting is never bent. If nothing fits, the set ends there and says why.
 function choose(lib,w){
   const far=KEYS[w.keys][1],pool=lib.filter(t=>w.genre.includes(t.genre)),unsure=pool.filter(t=>!t.drops.length||t.drops[0].sure<SURE||t.bpm_sure<SURE),left=pool.filter(t=>!unsure.includes(t)).sort((a,b)=>a.bpm-b.bpm||a.name.localeCompare(b.name));
-  const leave=t=>Math.min(t.out,t.drops[0].bar+PACES[w.pace][1].play),near=(a,b)=>steps(a.wheel,b.wheel)<=far&&Math.abs(a.bpm/b.bpm-1)<=TEMPO;
-  const grow=first=>{const rest=left.filter(t=>t!==first),set=[{...first,leave:leave(first)}],mixes=[];
+  const leave=t=>t.real?null:Math.min(t.out,t.drops[0].bar+PACES[w.pace][1].play),near=(a,b)=>steps(a.wheel,b.wheel)<=far&&Math.abs(a.bpm/b.bpm-1)<=TEMPO;
+  // Each pair is worked out once, as a big playlist asks about the same ones many times
+  const reach=new Map(left.map(t=>[t,left.filter(x=>x!==t&&near(t,x))])),known=new Map(),from=(o,own,t,last)=>{if(!o.real)return way(o,t,w,last);let m=known.get(own);if(!m)known.set(own,m=new Map());const k=idOf(t)+"/"+last;if(!m.has(k))m.set(k,way(o,t,w,last));return m.get(k)};
+  const grow=first=>{const used=new Set([first]),free=t=>!used.has(t),set=[{...first,leave:leave(first)}],mixes=[];let own=first;
     while(set.length<w.tracks){const o=set[set.length-1],last=mixes[mixes.length-1]?.kind;
-      const c=rest.filter(t=>near(o,t)).map(t=>{const kinds=fits(o,t,w.kinds,w.pace);if(!kinds.length)return null;
-        const kind=w.pace==="normal"&&kinds.length>1&&kinds[0]===last?kinds[1]:kinds[0]; // take turns where there's a choice
+      const c=reach.get(own).filter(free).map(t=>{const x=from(o,own,t,last);if(!x)return null;
         // keep the tempo creeping up, keys near, and somewhere to go afterwards
-        const next=rest.filter(x=>x!==t&&near(t,x)).length,up=t.bpm-o.bpm;return{t,kind,kinds,cost:steps(o.wheel,t.wheel)*2+Math.abs(up-1)+(up<0?1.5:0)+(next?0:4)}}).filter(Boolean).sort((a,b)=>a.cost-b.cost||a.t.name.localeCompare(b.t.name));
-      if(!c.length)break;const p=c[0];rest.splice(rest.indexOf(p.t),1);mixes.push({kind:p.kind,kinds:p.kinds,choices:c.length});set.push({...p.t,leave:leave(p.t)})}
+        const next=reach.get(t).some(free),up=t.bpm-o.bpm;return{t,...x,cost:steps(o.wheel,t.wheel)*2+Math.abs(up-1)+(up<0?1.5:0)+(next?0:4)-x.score/2}}).filter(Boolean).sort((a,b)=>a.cost-b.cost||a.t.name.localeCompare(b.t.name));
+      if(!c.length)break;const p=c[0];used.add(own=p.t);o.leave=p.leave;mixes.push({kind:p.kind,kinds:p.kinds,because:p.why,choices:c.length});set.push({...p.t,leave:leave(p.t)})}
     return{set,mixes}};
   let best=null;for(const f of left){const g=grow(f);if(!best||g.set.length>best.set.length)best=g;if(best.set.length>=w.tracks)break}
   const say=[];if(unsure.length)say.push(`Left out, as we’re not sure where the drop is: ${unsure.map(t=>t.name).join(", ")}.`);
   if(!pool.length)say.push(`No tracks in ${listed(w.genre)||"no genre"}.`);else if(!w.kinds.length)say.push("Pick at least one kind of mix.");
-  else if((best?.set.length||0)<w.tracks){const more=[w.keys!=="any"&&"more keys",w.kinds.length<Object.keys(KINDS).length&&"more kinds of mix",GENRES.some(x=>!w.genre.includes(x))&&"more genres"].filter(Boolean),k=best?best.set.length:0;say.push(`${k<2?"Found no two tracks to mix":`Found ${k} tracks in a row, not ${w.tracks}`} with these settings.${more.length?` Allow ${listed(more)} for a longer set.`:""}`)}
+  else if((best?.set.length||0)<Math.min(w.tracks,w.tracks===ALL?left.length:ALL)){const more=[w.keys!=="any"&&"more keys",w.kinds.length<kindsFor(lib).length&&"more kinds of mix",genresOf(lib).some(x=>!w.genre.includes(x))&&"more genres"].filter(Boolean),k=best?best.set.length:0;say.push(`${k<2?"Found no two tracks to mix":`Found ${k} tracks in a row, not ${w.tracks===ALL?`all ${left.length}`:w.tracks}`} with these settings.${more.length?` Allow ${listed(more)} for a longer set.`:""}`)}
   return{set:best?best.set:[],mixes:best?best.mixes:[],say};
 }
 const READY=8,M0=1; // bars to get the next track ready in
@@ -76,13 +91,13 @@ function plan(w=DEFAULTS,lib=LIBRARY){
   const now={1:{fader:1,hi:0,mid:0,low:0,color:0,tempo:0},2:{...KINDS[got.mixes[0]?.kind||"swap"].ready,tempo:0}};
   for(const d of[1,2])for(const k in now[d])CONTROLS[d][k]=[[M0,now[d][k]]];
   const go=(d,k,a,b,v)=>{const c=CONTROLS[d][k];if(now[d][k]!==v){c.push([a,now[d][k]],[b,v]);now[d][k]=v}},set=(d,k,m,v)=>go(d,k,m,m,v);
-  SET[0].at=M0-Math.max(0,SET[0].drops[0].bar-16);SET[0].from=M0;PACE.push([M0,SET[0].bpm]);
+  SET[0].at=SET[0].real?M0:M0-Math.max(0,SET[0].drops[0].bar-16);SET[0].from=M0;PACE.push([M0,SET[0].bpm]);
   for(let i=1;i<SET.length;i++){
-    const o=SET[i-1],n=SET[i],s=o.at+o.leave,{kind,kinds}=got.mixes[i-1],K=KINDS[kind],ease=w.pace==="quick"?4:8,home=[K.bars+4,K.bars+4+ease]; // a quick set leaves less time before the next track
+    const o=SET[i-1],n=SET[i],s=o.at+o.leave,{kind,kinds,because}=got.mixes[i-1],K=KINDS[kind],ease=w.pace==="quick"?4:8,home=[K.bars+4,K.bars+4+ease]; // a quick set leaves less time before the next track
     n.at=s+K.bars-n.drops[0].bar;n.from=s;o.to=s+K.bars+.25;
-    const outro=o.leave===o.out,say=t=>t.replaceAll("{o}",o.deck).replaceAll("{n}",n.deck).replaceAll("{O}",o.name).replaceAll("{N}",n.name),hand={o:o.deck===1?"Left hand":"Right hand",n:n.deck===1?"Left hand":"Right hand",b:"Both hands"};
-    const near=steps(o.wheel,n.wheel),gap=Math.abs(o.bpm-n.bpm),why=`${o.wheel} to ${n.wheel} ${near===0?"is the same key":near===1?"is one step, so the notes fit":"is "+near+" steps, so the notes may clash"}. ${gap?`They’re ${gap} BPM apart`:"They’re the same tempo"}. `+
-      (kinds.length===1?`${K.name} is the only kind you picked that fits.`:w.pace==="quick"?`You asked for a quick pace, so it’s ${K.bars} bars.`:kind===kinds[0]?`There’s room for ${K.bars} bars, so it can take its time.`:`The last mix was a ${KINDS[kinds[0]].name.toLowerCase()}, so this one is different.`);
+    const outro=!o.real&&o.leave===o.out,say=t=>t.replaceAll("{o}",o.deck).replaceAll("{n}",n.deck).replaceAll("{O}",()=>o.name).replaceAll("{N}",()=>n.name),hand={o:o.deck===1?"Left hand":"Right hand",n:n.deck===1?"Left hand":"Right hand",b:"Both hands"};
+    const near=steps(o.wheel,n.wheel),gap=Math.round(Math.abs(o.bpm-n.bpm)*10)/10,why=`${o.wheel} to ${n.wheel} ${near===0?"is the same key":near===1?"is one step, so the notes fit":"is "+near+" steps, so the notes may clash"}. ${gap?`They’re ${gap} BPM apart`:"They’re the same tempo"}. `+
+      (kind==="blend"?`${n.name} has no bass at its drop, so there’s nothing to swap.`:kinds.length===1?`${K.name} is the only kind you picked that fits.`:w.pace==="quick"?`You asked for a quick pace, so it’s ${K.bars} bars.`:kind===kinds[0]?`There’s room for ${K.bars} bars${o.real?".":", so it can take its time."}`:o.real?`${K.name} fits best here.`:`The last mix was a ${KINDS[kinds[0]].name.toLowerCase()}, so this one is different.`)+(because?` ${o.name} leaves here because ${because}.`:"");
     for(const k in K.ready)set(n.deck,k,s-READY,K.ready[k]);set(n.deck,"tempo",s-READY,o.bpm/n.bpm-1);
     for(const[x,k,a,b,v]of K.lines)go(x==="o"?o.deck:n.deck,k,s+a,s+b,v);
     if(o.bpm!==n.bpm){go(n.deck,"tempo",s+home[0],s+home[1],0);PACE.push([s+home[0],o.bpm],[s+home[1],n.bpm])}
@@ -107,4 +122,4 @@ function barAt(t){let g=LEGS[0];for(const x of LEGS)if(x.t<=t)g=x;const s=t-g.t;
 const held=(d,m)=>{let r=null;for(const[a,t]of LOADED[d])if(a<=m+1e-6)r=t;return r};
 const sounding=(d,m)=>{const t=held(d,m);return !!t&&m>=t.from&&m<t.to};
 plan();
-if(typeof module!=="undefined")module.exports={plan,choose,LIBRARY,GENRES,KEYS,PACES,KINDS,DEFAULTS,TEMPO,SURE,M0,READY,val,eqDb,filterHz,secs,barAt,pace,held,sounding,steps,now:()=>({SET,MIXES,MOVES,PACE,CONTROLS,M1,NOTES_ON_SET})};
+if(typeof module!=="undefined")module.exports={plan,ALL,choose,LIBRARY,GENRES,KEYS,PACES,KINDS,DEFAULTS,TEMPO,SURE,M0,READY,val,eqDb,filterHz,secs,barAt,pace,held,sounding,steps,now:()=>({SET,MIXES,MOVES,PACE,CONTROLS,M1,NOTES_ON_SET})};

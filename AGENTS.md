@@ -14,7 +14,7 @@ Anyone can read everything committed here: code, tests, docs, pictures, file nam
 
 ## Rules
 
-- The player is a page for Chrome, in plain HTML, CSS and JavaScript with no dependencies. A small helper program on the same computer will hand it music files. Propose anything beyond that with reasons before adding it.
+- The player is a page for Chrome, in plain HTML, CSS and JavaScript with no dependencies. A small helper program on the same computer (`helper/`, plain Python with no dependencies) hands it playlists and music files, and never writes to either. Propose anything beyond that with reasons before adding it.
 - Never open, copy or change a real rekordbox library. Test on a made-up one.
 - Suggestions only: nothing changes a track until it's accepted, and every write keeps a backup and can be undone.
 - Keep music files, track lists and playlists out of this repo. Test sounds are made by us or openly licensed, with source and licence written beside them.

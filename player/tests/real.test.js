@@ -1,0 +1,40 @@
+// Real tracks, on made-up drums in several styles: node player/tests/real.test.js
+const A=require("assert"),{STYLES,beat,SR}=require("./beats.js"),L=require("./made-up-library.js").load("real.js");
+// Keys, however they're spelt
+for(const[k,w]of Object.entries({"8A":"8A","08a":"8A","12B":"12B",Am:"8A",C:"8B","F#m":"11A",Gbm:"11A","A♭m":"1A",Bbm:"3A",Eb:"5B","G minor":"6A",Dmin:"7A","E maj":"12B","1m":"8A","1d":"8B","6d":"1B","10m":"5A","13A":null,"":null,H:null,"All":null}))A.strictEqual(L.wheelOf(k),w,k);
+// What the export alone can rule out, and names that try to be part of the page
+const row=(o={})=>({k:1,name:'<img src=x onerror="y">&lt;b&gt; R&B',artist:"",genre:"",key:"8A",secs:200,file:"ok",grid:[[.1,120,1]],cues:{A:.1,C:64.1},...o}),t0=L.fromExport(row());
+A.strictEqual(t0.skip,null);A(!/[<>"]|&lt;/.test(t0.name));A.strictEqual(t0.genre,"No genre");
+for(const[o,why]of[[{file:"missing"},/isn’t where/],[{grid:[]},/grid/],[{key:""},/^No key/],[{key:"?"},/can’t read/],[{cues:{}},/A or C/],[{cues:{A:1}},/cue C$/],[{cues:{A:70,C:64.1}},/before/],[{cues:{A:.1,C:64.3}},/isn’t on a beat/]])A(why.test(L.fromExport(row(o)).skip),String(why));
+// More than one tempo in the grid: each holds until the next starts
+const b=L.beatsOf([[1,120,1],[11,60,1]],15);A.deepStrictEqual([...b].slice(-6),[10,10.5,11,12,13,14]);A(Math.abs(b[0])<1e-9);
+// Lining up: right to 3 ms wherever the grid sits, and never half a beat or a third of one out
+const heard={};let worst=0;
+for(const s in STYLES){const t=beat(s),said=L.sense([t.x],SR),go=(off,bpm=t.bpm,o={})=>{const at=b=>t.late+off+b*240/bpm;return L.judge(said,{grid:[[at(0),bpm,1]],cues:{A:at(0),C:at(16),D:at(32),E:at(48),...o}})};
+  for(const off of[0,.0512,.085,-.085]){const r=go(off);A.strictEqual(r.skip,null,s+" "+r.skip);for(const b of[0,40,78])worst=Math.max(worst,Math.abs(L.secAt(r,b)-t.at(b)));heard[s]=r;A(Math.abs(r.bars-80)<=1);A.deepStrictEqual([r.drops[0].bar,r.D,r.E],[16,32,48])}
+  for(const off of[t.T/2,-t.T/2,t.T/3])A(/don’t fall|No steady/.test(go(off).skip),`${s} took a grid that's ${off.toFixed(3)} s out`);
+  if(s==="dnb"||s==="house"){A(go(0,t.bpm*1.004).skip,s+" took a wrong tempo");const r=go(0,t.bpm+.004);A.strictEqual(r.skip,null);worst=Math.max(worst,Math.abs(L.secAt(r,78)-t.at(78)))}} // the export rounds its BPM, and that slide is taken out
+A(worst<.003,worst+" s out");
+// Ways out. Levels in dB per bar: loud from C, bass gone at D, all back at E, bass gone again for good
+const lv=f=>Array.from({length:128},(_,i)=>f(i)),shape=(o={})=>({drops:[{bar:32}],bars:128,D:64,E:80,H:null,tot:lv(()=>-12),lo:lv(i=>i<32||i>=64&&i<80||i>=112?-40:-14),hi:lv(()=>-30),...o}),best=(o,k,p="normal")=>L.waysOut(o,k,p).sort((a,b)=>b.score-a.score)[0];
+A.strictEqual(best(shape(),16).leave,64);A(/second drop would have/.test(best(shape(),16).why));
+for(const k of[8,16,32])for(const p of["quick","normal","long"]){const w=L.waysOut(shape(),k,p);A(w.length);for(const x of w){A.strictEqual((x.leave-32)%8,0);A(x.leave+k<=128);A(!(80>x.leave&&80<x.leave+k),"two drops clash")}}
+A(/bass thins out/.test(best(shape({E:null,D:null}),16,"long").why));A(/block line/.test(best(shape({E:null,D:null,lo:lv(()=>-14)}),16).why));
+const plain=shape({E:null,D:null}),H=shape({E:null,D:null,H:112});A.deepStrictEqual(L.waysOut(plain,16,"normal").map(x=>x.score),L.waysOut(H,16,"normal").map(x=>x.score)); // H never changes a score
+A(!L.waysOut(shape({tot:lv(i=>i>=100?-50:-12)}),16,"normal").some(x=>x.leave>=104),"left in the silence");
+// The bass doesn't always come in at C. No bass at all: only a blend. Bass from C on: anything but a long swap. Bass before C too: any swap
+const inc=f=>({drops:[{bar:32}],lo:lv(f)}),may=t=>["swap","filter","cut","blend"].filter(k=>L.suits(k,t)).join();
+A.strictEqual(may(inc(i=>i<48?-40:-14)),"blend");A.strictEqual(may(inc(i=>i<32?-40:-14)),"filter,cut");A.strictEqual(may(inc(i=>i<8?-40:-14)),"swap,filter,cut");A.strictEqual(may(inc(i=>i>=32&&i<64?-40:-14)),"swap,filter,cut");
+// Fitted to a set: every beat lands where the set says, through a tempo change
+const mk=(s,i,bpm)=>{const r=heard[s];return{k:i,name:s+i,artist:"",genre:"Test",wheel:"8A",key:"A minor",real:true,...r}},set=[mk("garage",0),mk("breaks",1),mk("garage4",2)];
+L.plan({genre:["Test"],keys:"close",kinds:["filter","cut"],pace:"normal",tracks:999},set);const{SET,MIXES,NOTES_ON_SET,PACE}=L.now();
+A.strictEqual(SET.length,3,NOTES_ON_SET.join());for(const m of MIXES){A(/leaves here because/.test(m.why));A.strictEqual((m.s-m.o.at-m.o.drops[0].bar)%8,0);A.strictEqual(m.n.at+m.n.drops[0].bar,m.s+m.bars)}
+let off=0;for(const t of SET){const T=60/t.bpm,{x}=beat(t.name.slice(0,-1)),[y]=L.warp([x],SR,t),k=L.rises(L.power(L.band(y,SR,"low",150))),s=L.rises(L.power(L.crack(y,SR))),z=L.secs(t.from);
+  for(let m=Math.ceil(t.from)+1;m+8<t.to;m+=8){const bs=Float64Array.from({length:32},(_,i)=>L.secs(m+i/4)-z),q=L.lineUp(k,s,SR,bs,T);if(q&&q.clear>5)off=Math.max(off,Math.abs(q.shift-.0028))}}
+A(off<.004,off+" s off the set's beat");
+// A track with no bass at its drop gets a plain blend, and the plan keeps the bass going till it's over
+const two=[{...mk("garage",0),bpm:130},{...mk("garage4",1),bpm:131,lo:heard.garage4.lo.map((v,i)=>i<40?-60:v)}];L.plan({genre:["Test"],keys:"close",kinds:["swap","filter","cut","blend"],pace:"normal",tracks:999},two);
+const m=L.now().MIXES[0];A.strictEqual(m.id,"blend");A(/no bass at its drop/.test(m.why));for(let b=m.s;b<m.s+m.bars;b++)A(L.val(m.o.deck,"low",b)===0&&L.val(m.n.deck,"low",b)===0);A.strictEqual(L.val(m.o.deck,"fader",m.s+m.bars),0);
+// Awkward input is left out, never an error
+A(L.listen([new Float32Array(SR*60)],SR,{grid:[[0,120,1]],cues:{A:0,C:32}}).skip);A(L.listen([new Float32Array(100)],SR,{grid:[[0,120,1]],cues:{A:0,C:32}}).skip);
+console.log("real tracks: all passed; grids right to",(worst*1000).toFixed(1),"ms in",Object.keys(STYLES).length,"styles, set beats to",(off*1000).toFixed(1),"ms");

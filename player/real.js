@@ -1,0 +1,104 @@
+// Real tracks: rekordbox's grid and the DJ's own hot cues, lined up with the sound as Chrome decodes it.
+// Cues: A is where to start the track, C the drop, D the breakdown, E the second drop. H only ever breaks a tie.
+// Bars count from A, on lines that put C on a beat 1: a hand-set drop is a better guide to the 1 than the export's own count.
+const PITCH={C:0,D:2,E:4,F:5,G:7,A:9,B:11},NUDGE=.1,SLIP=.025,OFF=.1; // most a grid is moved, most it may slide, in seconds; most a cue may miss its beat, in beats
+// Any usual spelling of a key, as a place on the wheel: 8A, 08a, 1m, Am, A min, F#m, Gb
+function wheelOf(key){
+  const s=String(key||"").trim().replace("♯","#").replace("♭","b");let m=/^0?(\d{1,2})\s*([ABab])$/.exec(s);if(m&&+m[1]>=1&&+m[1]<=12)return+m[1]+m[2].toUpperCase();
+  m=/^0?(\d{1,2})\s*([md])$/.exec(s);if(m&&+m[1]>=1&&+m[1]<=12)return(+m[1]+6)%12+1+(m[2]==="m"?"A":"B");
+  m=/^([A-Ga-g])\s*(#|b)?\s*(minor|min|m|major|maj|M)?$/.exec(s);if(!m)return null;
+  const p=(PITCH[m[1].toUpperCase()]+(m[2]==="#"?1:m[2]?11:0))%12,minor=/^(m|min|minor)$/.test(m[3]||"");return((p*7+(minor?4:7))%12+1)+(minor?"A":"B")}
+// Every beat of the export's grid in seconds, from just before 0 to `end`. Each tempo holds until the next one starts.
+function beatsOf(grid,end){const t=[];grid.forEach(([a,bpm],i)=>{const T=60/bpm,z=i+1<grid.length?grid[i+1][0]-T*.3:end;for(let k=i?0:-Math.floor(a/T);a+k*T<z;k++)t.push(a+k*T)});return Float64Array.from(t)}
+function nearest(t,x){let a=0,b=t.length-1;while(b-a>1){const c=(a+b)>>1;t[c]<=x?a=c:b=c}return x-t[a]<=t[b]-x?a:b}
+const LEFTOUT={missing:"The file isn’t where rekordbox says",streaming:"Streaming or copy-protected",cloud:"Only in the cloud, not on this Mac",blocked:"This Mac won’t let us read the file",kind:"A kind of file Chrome can’t play",unknown:"The file isn’t in the export"};
+const plain=s=>s.replace(/</g,"‹").replace(/>/g,"›").replace(/"/g,"”").replace(/&(?=[#\w]+;)/g,"＆"); // a name can never become part of the page
+// What can be told from the export alone. `skip` says why a track can't be used.
+function fromExport(r){
+  const t={k:r.k,name:plain(r.name).slice(0,60),artist:plain(r.artist).slice(0,60),genre:plain(r.genre)||"No genre",wheel:wheelOf(r.key),real:true,cues:r.cues,grid:r.grid,sections:[]};t.key=t.wheel?keyName(t.wheel):"";
+  const{A,C}=r.cues;let no=r.file!=="ok"?LEFTOUT[r.file]||LEFTOUT.unknown:!r.grid.length?"No beat grid":!t.wheel?(r.key?"A key we can’t read":"No key"):A===undefined||C===undefined?`No hot cue ${A===undefined?C===undefined?"A or C":"A":"C"}`:C<=A?"Cue C comes before cue A":null;
+  if(!no){const b=beatsOf(r.grid,Math.max(C,r.secs)+5),i=nearest(b,C),T=(b[i+1]||b[i])-b[i]||60/r.grid[0][1];if(Math.abs(b[i]-C)>OFF*T)no="Cue C isn’t on a beat of the grid"}
+  return{...t,skip:no}}
+// ---- listening to one track
+const HOP=64;
+function band(x,sr,type,hz,q=.7071){const w=2*Math.PI*hz/sr,c=Math.cos(w),a=Math.sin(w)/2/q,n=1+a,b0=(type==="low"?1-c:1+c)/2/n,b1=(type==="low"?1-c:-1-c)/n,a1=-2*c/n,a2=(1-a)/n,y=new Float32Array(x.length);let x1=0,x2=0,y1=0,y2=0;for(let i=0;i<x.length;i++){const v=b0*x[i]+b1*x1+b0*x2-a1*y1-a2*y2;x2=x1;x1=x[i];y2=y1;y1=v;y[i]=v}return y}
+function power(x){const n=Math.floor(x.length/HOP),e=new Float32Array(n);for(let i=0,k=0;i<n;i++){let s=0;for(let j=0;j<HOP;j++,k++)s+=x[k]*x[k];e[i]=s/HOP}return e}
+// How suddenly one band gets louder, moment by moment, against the track's own hard hits. A kick or a snare is far
+// steeper than a bass note or a ghost hit, so those hardly count.
+function rises(e){const n=e.length,f=new Float32Array(n),l=e.map(Math.sqrt);let peak=[];// louder than anything in the 35 ms before: the second bump of a kick, or of a clap, isn't a new hit
+  for(let i=4;i<n;i++){let m=0;for(let j=Math.max(0,i-24);j<=i-4;j++)if(l[j]>m)m=l[j];f[i]=Math.max(0,l[i]-m)}for(let i=0;i+690<n;i+=690){let m=0;for(let j=0;j<690;j++)m=Math.max(m,f[i+j]);peak.push(m)}
+  peak.sort((a,b)=>a-b);const top=peak[Math.floor(peak.length*.75)]||1;return f.map(v=>Math.min(1.5,v/top))}
+// Where a snare is and a kick mostly isn't: 1 to 5 kHz
+const crack=(x,sr)=>band(band(band(x,sr,"high",1000),sr,"high",1000),sr,"low",5000);
+// Which small shift puts these beats on the drums. Two things mark a beat: a kick on all four, or a snare two beats
+// apart, on 2 and 4. Broken beats only have the second, and their off-beat kicks can outnumber the ones on the beat.
+// `clear` is how far the best place near the grid stands out from the rest of the beat, `share` how it compares with the best anywhere.
+function lineUp(kick,snare,sr,beats,T){
+  const step=.001,N=Math.round(T/step),n=[0,0,0,0],fold=f=>{const s=[0,1,2,3].map(()=>new Float64Array(N));n.fill(0);
+    beats.forEach((b,j)=>{const at=(b-T/2)*sr/HOP;if(at<1||at+T*sr/HOP+2>=f.length)return;n[j%4]++;const q=s[j%4];for(let k=0;k<N;k++){const p=at+k*step*sr/HOP,i=Math.floor(p);q[k]+=f[i]+(f[i+1]-f[i])*(p-i)}});
+    return s.map((q,c)=>q.map((_,k)=>{let v=0;for(let j=-4;j<=4;j++)v+=q[(k+j+N)%N]*(5-Math.abs(j));return v/25/Math.max(1,n[c])}))};
+  const K=fold(kick),S=fold(snare);if(!Math.min(...n))return null;const w=new Float64Array(N);let mean=0,any=0,best=-1;
+  for(let k=0;k<N;k++){w[k]=Math.pow(K[0][k]*K[1][k]*K[2][k]*K[3][k],.25)+Math.max(Math.sqrt(S[0][k]*S[2][k]),Math.sqrt(S[1][k]*S[3][k]));mean+=w[k]/N}
+  for(let k=0;k<N;k++){any=Math.max(any,w[k]);if(Math.abs(k*step-T/2)<=NUDGE&&(best<0||w[k]>w[best]))best=k}
+  // The kick gives the exact time: a clap is several quick bursts, and its loudest can be 30 ms late
+  let at=best,top=0,most=0;for(let k=0;k<N;k++)most=Math.max(most,K[0][k]+K[1][k]+K[2][k]+K[3][k]);for(let k=Math.max(0,best-45);k<=Math.min(N-1,best+45);k++){const v=K[0][k]+K[1][k]+K[2][k]+K[3][k];if(v>top&&Math.abs(k*step-T/2)<=NUDGE){top=v;at=k}}if(top<most*.3)at=best;
+  return{shift:at*step-T/2,clear:w[best]/(mean+1e-9),share:w[best]/(any+1e-9)}}
+const HITLAG=.0028; // how much later the measure above peaks than the kick itself starts, from made-up kicks
+const db=v=>10*Math.log10(v+1e-10),avg=(a,i,j)=>{let s=0,n=0;for(let k=Math.max(0,i);k<Math.min(a.length,j);k++){s+=a[k];n++}return n?s/n:-100};
+// What the sound itself says, before any grid. pcm is [left, right].
+function sense(pcm,sr){const x=new Float32Array(pcm[0].length),R=pcm[1]||pcm[0];for(let i=0;i<x.length;i++)x[i]=(pcm[0][i]+R[i])/2;const low=power(band(x,sr,"low",150));return{sr,end:x.length/sr,low,high:power(band(x,sr,"high",5000)),all:power(x),kick:rises(low),snare:rises(power(crack(x,sr)))}}
+// Lines the grid up with the drums, then measures each bar
+const listen=(pcm,sr,t)=>judge(sense(pcm,sr),t);
+function judge({sr,end,low,high,all,kick,snare},t){
+  const raw=beatsOf(t.grid,end);if(raw.length<64)return{skip:"Too short"};
+  const c=nearest(raw,t.cues.C),a=nearest(raw,t.cues.A),gaps=Array.from(raw.subarray(a+1),(v,i)=>v-raw[a+i]).sort((p,q)=>p-q),T=gaps[gaps.length>>1],use=raw.subarray(a),whole=lineUp(kick,snare,sr,use,T);
+  if(!whole||whole.clear<2)return{skip:"No steady drums to line the grid up with"};
+  if(whole.share<.75)return{skip:"The drums don’t fall on the grid that cue C is on"};
+  // Does it hold from start to end? A small steady slide is only the export's rounding, and is taken out.
+  const P=[];for(let i=0;i+32<=use.length;i+=32){const q=lineUp(kick,snare,sr,use.subarray(i,i+32),T);if(q&&q.clear>=2.5&&q.share>=.75)P.push([use[i+16],q.shift])}
+  if(P.length<3)return{skip:"No steady drums to line the grid up with"};
+  const mid=v=>{const s=[...v].sort((p,q)=>p-q);return s[s.length>>1]},g=[];for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++)if(P[j][0]-P[i][0]>60)g.push((P[j][1]-P[i][1])/(P[j][0]-P[i][0]));
+  const slope=g.length?Math.max(-1e-4,Math.min(1e-4,mid(g))):0,base=mid(P.map(([s,v])=>v-slope*s)),miss=P.map(([s,v])=>Math.abs(v-slope*s-base)).sort((p,q)=>p-q),worst=miss[Math.floor((miss.length-1)*.9)];
+  if(worst>SLIP)return{skip:"The grid slides off the beat"};
+  const beats=raw.map(b=>b+base+slope*b-HITLAG),lead=Math.floor((c-a)/4),zero=c-lead*4,bar=q=>q===undefined?null:(nearest(raw,q)-zero)/4;
+  const n=Math.floor((beats.length-zero+.1)/4),lo=[],hi=[],tot=[],mean=(e,i)=>{const p=Math.max(0,Math.round(beats[zero+i*4]*sr/HOP)),z=Math.min(e.length,Math.round(beats[zero+i*4+4]*sr/HOP));let s=0;for(let k=p;k<z;k++)s+=e[k];return db(s/Math.max(1,z-p))};
+  for(let i=0;i<n;i++){lo.push(mean(low,i));hi.push(mean(high,i));tot.push(mean(all,i))}
+  const top=mid(tot.slice(lead,lead+16));let bars=n;while(bars>lead&&tot[bars-1]<top-24)bars--;
+  if(bars-lead<24)return{skip:"Under 24 bars after the drop"};
+  const D=bar(t.cues.D),E=bar(t.cues.E),marks=[["Intro",0],["Drop",lead],["Breakdown",D],["Second drop",E]].filter(([w,b],i)=>i<2||b>lead&&b<bars).sort((p,q)=>p[1]-q[1]);
+  return{skip:null,beats,zero,bars,out:bars,bpm:Math.round(600/T)/10,bpm_sure:1,one_sure:1,start:beats[zero],drops:[{time:beats[c],bar:lead,sure:1}],D,E,H:bar(t.cues.H),lo,hi,tot,shift:base-HITLAG,
+    sections:marks.map(([w,b],i)=>[w,b,marks[i+1]?marks[i+1][1]:bars]).filter(([,p,q])=>q>p)}}
+// Is there bass in these bars? Measured against the track's own bassiest stretch. Hot cue C is the drop, but in many tracks the bass comes later
+const bassy=t=>t.top??(t.top=[...t.lo].sort((a,b)=>b-a)[Math.floor(t.lo.length*.2)]),hasBass=(t,a,b)=>avg(t.lo,a,b)>bassy(t)-9;
+// Which kinds of mix the sound of the incoming track allows. A bass swap needs bass to swap in, and a blend needs there to be none
+function suits(kind,n){const C=n.drops[0].bar,before=hasBass(n,C-16,C),at=hasBass(n,C,C+8);return kind==="swap"?before:kind==="blend"?!before&&!at:hasBass(n,C-4,C)||at}
+// ---- where a real track can hand over to the next one
+// Each place is a whole number of 8-bar blocks after C, so the next track's drop lands on a block line too.
+function waysOut(o,bars,pace){
+  const C=o.drops[0].bar,first=pace==="quick"?16:24,out=[];
+  for(let s=C+first;s+bars<=o.bars;s+=8){
+    const past=s-C,end=s+bars;if(avg(o.tot,s,end)<avg(o.tot,C,C+16)-18)continue;       // hardly anything left to mix with
+    if(o.E!==null&&o.E>s+.5&&o.E<end-.5)continue;                                       // two drops would clash
+    let score=past%16===0?1:0,why=`it’s ${past} bars after its drop, on a block line`;const say=(n,w)=>{score+=n;why=w};
+    const fall=b=>avg(b,s-8,s)-avg(b,s,s+8),bass=fall(o.lo),tops=fall(o.hi);
+    if(bass>=6||tops>=6)say(3,`${bass>=tops?"the bass":"the drums"} thin${bass>=tops?"s":""} out there`);
+    if(o.D!==null&&Math.abs(o.D-s)<.5)say(bass>=6||tops>=6?1:3,"its breakdown starts there");
+    if(o.E!==null&&Math.abs(o.E-end)<.5)say(4,"the new drop lands where its second drop would have");
+    if(o.E!==null&&s>o.E-.5&&s<o.E+15.5)score-=2;                                       // the second drop has only just come
+    if(o.D!==null&&o.D>s+.5&&o.D<end-.5)score-=1;                                       // the old beat would vanish mid-mix
+    score-=pace==="quick"?past/16:pace==="long"?Math.max(0,96-past)/32:Math.abs(past-48)/32;
+    out.push({leave:s,score,why,hint:o.H!==null&&Math.abs(o.H-s)<.5?1:0})}
+  return out}
+// ---- playing it at the set's pace. Speed and pitch move together, as on a player with key lock off
+const TAPS=16,FINE=512;let SINC=null;
+function sinc(){if(SINC)return SINC;SINC=new Float32Array((FINE+1)*TAPS);for(let p=0;p<=FINE;p++){let s=0;for(let k=0;k<TAPS;k++){const x=k-TAPS/2+1-p/FINE,y=x*.95,w=.5+.5*Math.cos(Math.PI*x/(TAPS/2)),v=Math.abs(x)>=TAPS/2?0:(y?Math.sin(Math.PI*y)/(Math.PI*y):1)*w;SINC[p*TAPS+k]=v;s+=v}for(let k=0;k<TAPS;k++)SINC[p*TAPS+k]/=s}return SINC}
+const secAt=(t,bar)=>{const p=t.zero+bar*4,i=Math.max(0,Math.min(t.beats.length-2,Math.floor(p)));return t.beats[i]+(t.beats[i+1]-t.beats[i])*(p-i)}; // a place in the file, for a bar of the track
+function warp(pcm,sr,t){
+  const z=secs(t.from),len=Math.ceil((secs(t.to)-z+.05)*SR),out=[new Float32Array(len),new Float32Array(len)],S=sinc(),STEP=512; // the place in the file, worked out every 12 ms and drawn straight between
+  const L=pcm[0],R=pcm[1]||pcm[0],n=L.length,[l,r]=out,src=i=>secAt(t,barAt(z+i/SR)-t.at)*sr;let a=src(0);
+  for(let i=0;i<len;i+=STEP){const b=src(i+STEP),d=(b-a)/STEP,e=Math.min(len,i+STEP);
+    for(let j=i,p=a;j<e;j++,p+=d){const q=Math.floor(p),f=Math.round((p-q)*FINE)*TAPS,s=q-TAPS/2+1;if(s<0||s+TAPS>n)continue;let u=0,v=0;for(let k=0;k<TAPS;k++){const w=S[f+k];u+=L[s+k]*w;v+=R[s+k]*w}l[j]=u;r[j]=v}a=b}
+  const fade=Math.min(len,Math.round(.004*SR));for(let i=0;i<fade;i++){l[i]*=i/fade;r[i]*=i/fade}return out}
+// One piece of work for the background: listen to a track, fit it to the set, or make a made-up one
+async function job(q,rest){if(q.listen)return listen(q.pcm,q.sr,q.listen);const x=q.pcm?warp(q.pcm,q.sr,q.t):await render(q.t,q.slow,rest);return{x,p:peaks(x,q.t,q.slow)}}
+if(typeof module!=="undefined")module.exports={crack,rises,band,power,wheelOf,beatsOf,nearest,fromExport,lineUp,sense,judge,listen,waysOut,suits,warp,secAt};
