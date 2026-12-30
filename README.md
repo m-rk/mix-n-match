@@ -16,7 +16,7 @@ Then open `player/mix-n-match.html` in Chrome. It works without an internet conn
 
 ## Track analysis
 
-`analysis/` works out a track's BPM, grid, drops and start, with how sure it is of each. The player doesn't use it yet. See `analysis/README.md`.
+`analysis/` works out a track's BPM, grid, drops and start, with how sure it is of each, and where a track starts to empty. The player only uses that last part, from its own copy of the rule. See `analysis/README.md`.
 
 ## Play your own playlists
 
@@ -30,7 +30,7 @@ python3 helper/helper.py
 It opens in Chrome. Pick a playlist, and it listens to each track once, then plans a set and plays it. Press Ctrl-C to stop. It needs Python 3.10 or later, and nothing else.
 
 - **What it reads:** the export and the music files it names. It changes neither, and never opens rekordbox's database.
-- **What it needs from a track:** a beat grid, a key, and hot cues A (where to start) and C (the drop). D (the breakdown) and E (the second drop) help it choose where to leave. Tracks it can't use are listed with the reason.
+- **What it needs from a track:** a beat grid, a key, and hot cues A (where to start) and C (the drop). D (the breakdown) and E (the second drop) help it choose where to leave. Without those, it goes by where the sound thins out. Tracks it can't use are listed with the reason.
 - **BPM and grid:** rekordbox's. Each grid is moved by up to a tenth of a second, so it sits on the kicks and snares in the sound. If they don't agree, the track is left out.
 - **Tempo:** a track is sped up or slowed by up to 4%, and its pitch moves with it.
 - **Files:** MP3, M4A and WAV. Streaming tracks are left out.
@@ -46,7 +46,7 @@ bin/check
 
 It runs every test, builds the page and stops at the first failure. It needs Node and Python 3, uses no network and installs nothing. When there are Python tests, they need numpy, soundfile and pytest: set `MNM_PYTHON` to a Python that has them.
 
-`screens.js`, `sound.js`, `to-check.js`, `playlist.js` and `whole-set.js` in `player/tests/` drive a real browser, so `bin/check` leaves them out. They need [Playwright](https://playwright.dev). For example: `node player/tests/screens.js chromium player/mix-n-match.html`. The last two play a playlist through the helper: `made-up-library.js` makes a library for them, and needs ffmpeg.
+`screens.js`, `sound.js`, `to-check.js`, `playlist.js` and `whole-set.js` in `player/tests/` drive a real browser, so `bin/check` leaves them out. They need [Playwright](https://playwright.dev). For example: `node player/tests/screens.js chromium player/mix-n-match.html`. The last two play a playlist through the helper: `made-up-library.js` makes a library for them, and needs ffmpeg. `endings.js` scores the player on tracks from `analysis/tests/make_endings.py`, without a browser.
 
 ## Licence
 

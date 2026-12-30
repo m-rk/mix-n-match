@@ -45,11 +45,14 @@ function lineUp(kick,snare,sr,beats,T){
   return{shift:at*step-T/2,clear:w[best]/(mean+1e-9),share:w[best]/(any+1e-9)}}
 const HITLAG=.0028; // how much later the measure above peaks than the kick itself starts, from made-up kicks
 const db=v=>10*Math.log10(v+1e-10),avg=(a,i,j)=>{let s=0,n=0;for(let k=Math.max(0,i);k<Math.min(a.length,j);k++){s+=a[k];n++}return n?s/n:-100};
+// The three bands judge.py reads, as steep as it has them. The two lower ones don't need the full rate, which saves time
+function partsOf(x,sr){const only=(x,sr,a,b)=>{for(let i=0;i<2;i++)x=band(band(x,sr,"high",a),sr,"low",b);return x},h=new Float32Array(x.length>>1);for(let i=0;i<h.length;i++)h[i]=(x[2*i]+x[2*i+1])/2;
+  const twice=e=>{const y=new Float32Array(e.length*2);for(let i=0;i<e.length;i++)y[2*i]=y[2*i+1]=e[i];return y};return{lo:twice(power(only(h,sr/2,35,130))),mid:twice(power(only(h,sr/2,300,3000))),hi:power(only(x,sr,5000,10500))}}
 // What the sound itself says, before any grid. pcm is [left, right].
-function sense(pcm,sr){const x=new Float32Array(pcm[0].length),R=pcm[1]||pcm[0];for(let i=0;i<x.length;i++)x[i]=(pcm[0][i]+R[i])/2;const low=power(band(x,sr,"low",150));return{sr,end:x.length/sr,low,high:power(band(x,sr,"high",5000)),all:power(x),kick:rises(low),snare:rises(power(crack(x,sr)))}}
+function sense(pcm,sr){const x=new Float32Array(pcm[0].length),R=pcm[1]||pcm[0];for(let i=0;i<x.length;i++)x[i]=(pcm[0][i]+R[i])/2;const low=power(band(x,sr,"low",150));return{sr,end:x.length/sr,low,high:power(band(x,sr,"high",5000)),all:power(x),kick:rises(low),snare:rises(power(crack(x,sr))),parts:partsOf(x,sr)}}
 // Lines the grid up with the drums, then measures each bar
 const listen=(pcm,sr,t)=>judge(sense(pcm,sr),t);
-function judge({sr,end,low,high,all,kick,snare},t){
+function judge({sr,end,low,high,all,kick,snare,parts},t){
   const raw=beatsOf(t.grid,end);if(raw.length<64)return{skip:"Too short"};
   const c=nearest(raw,t.cues.C),a=nearest(raw,t.cues.A),gaps=Array.from(raw.subarray(a+1),(v,i)=>v-raw[a+i]).sort((p,q)=>p-q),T=gaps[gaps.length>>1],use=raw.subarray(a),whole=lineUp(kick,snare,sr,use,T);
   if(!whole||whole.clear<2)return{skip:"No steady drums to line the grid up with"};
@@ -66,7 +69,7 @@ function judge({sr,end,low,high,all,kick,snare},t){
   const top=mid(tot.slice(lead,lead+16));let bars=n;while(bars>lead&&tot[bars-1]<top-24)bars--;
   if(bars-lead<24)return{skip:"Under 24 bars after the drop"};
   const D=bar(t.cues.D),E=bar(t.cues.E),marks=[["Intro",0],["Drop",lead],["Breakdown",D],["Second drop",E]].filter(([w,b],i)=>i<2||b>lead&&b<bars).sort((p,q)=>p[1]-q[1]);
-  return{skip:null,beats,zero,bars,out:bars,bpm:Math.round(600/T)/10,bpm_sure:1,one_sure:1,start:beats[zero],drops:[{time:beats[c],bar:lead,sure:1}],D,E,H:bar(t.cues.H),lo,hi,tot,shift:base-HITLAG,
+  return{skip:null,beats,zero,bars,out:bars,bpm:Math.round(600/T)/10,bpm_sure:1,one_sure:1,start:beats[zero],drops:[{time:beats[c],bar:lead,sure:1}],D,E,H:bar(t.cues.H),lo,hi,tot,shift:base-HITLAG,empties:empties(levelsOf(parts,Array.from({length:n+1},(_,i)=>beats[zero+i*4]??end),sr),lead),
     sections:marks.map(([w,b],i)=>[w,b,marks[i+1]?marks[i+1][1]:bars]).filter(([,p,q])=>q>p)}}
 // Is there bass in these bars? Measured against the track's own bassiest stretch. Hot cue C is the drop, but in many tracks the bass comes later
 const bassy=t=>t.top??(t.top=[...t.lo].sort((a,b)=>b-a)[Math.floor(t.lo.length*.2)]),hasBass=(t,a,b)=>avg(t.lo,a,b)>bassy(t)-9;
@@ -75,12 +78,13 @@ function suits(kind,n){const C=n.drops[0].bar,before=hasBass(n,C-16,C),at=hasBas
 // ---- where a real track can hand over to the next one
 // Each place is a whole number of 8-bar blocks after C, so the next track's drop lands on a block line too.
 function waysOut(o,bars,pace){
-  const C=o.drops[0].bar,first=pace==="quick"?16:24,out=[];
+  const C=o.drops[0].bar,first=pace==="quick"?16:24,out=[];let known=false; // whether anything but the bar count spoke for a place
   for(let s=C+first;s+bars<=o.bars;s+=8){
     const past=s-C,end=s+bars;if(avg(o.tot,s,end)<avg(o.tot,C,C+16)-18)continue;       // hardly anything left to mix with
     if(o.E!==null&&o.E>s+.5&&o.E<end-.5)continue;                                       // two drops would clash
     let score=past%16===0?1:0,why=`it’s ${past} bars after its drop, on a block line`;const say=(n,w)=>{score+=n;why=w};
     const fall=b=>avg(b,s-8,s)-avg(b,s,s+8),bass=fall(o.lo),tops=fall(o.hi);
+    if(bass>=6||tops>=6||o.D!==null&&Math.abs(o.D-s)<.5||o.E!==null&&Math.abs(o.E-end)<.5)known=true;
     if(bass>=6||tops>=6)say(3,`${bass>=tops?"the bass":"the drums"} thin${bass>=tops?"s":""} out there`);
     if(o.D!==null&&Math.abs(o.D-s)<.5)say(bass>=6||tops>=6?1:3,"its breakdown starts there");
     if(o.E!==null&&Math.abs(o.E-end)<.5)say(4,"the new drop lands where its second drop would have");
@@ -88,6 +92,9 @@ function waysOut(o,bars,pace){
     if(o.D!==null&&o.D>s+.5&&o.D<end-.5)score-=1;                                       // the old beat would vanish mid-mix
     score-=pace==="quick"?past/16:pace==="long"?Math.max(0,96-past)/32:Math.abs(past-48)/32;
     out.push({leave:s,score,why,hint:o.H!==null&&Math.abs(o.H-s)<.5?1:0})}
+  // Nothing spoke for any of them: go by where the track starts to empty for good, if that's sure. The nearest line at or before it
+  const e=o.empties;if(!known&&e&&e.bar!==null&&e.sure>=EMPTY.sure)for(const x of out){const d=e.bar-x.leave;if(d<-1||d>6)continue;x.score+=3;
+    x.why=`${listed(e.bands.map(b=>"the "+b)).replace(" or "," and ")} thin${e.bands.length>1||e.bands[0]==="drums"?"":"s"} out for good ${d>1?`${d} bars later`:"there"}, ${e.after} bars after its drop`}
   return out}
 // ---- playing it at the set's pace. Speed and pitch move together, as on a player with key lock off
 const TAPS=16,FINE=512;let SINC=null;

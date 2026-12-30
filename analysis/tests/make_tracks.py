@@ -152,8 +152,8 @@ def hard_tempo(r, i):
     return ("fast " if fast else "slow ") + pattern, pattern, round(bpm) if r.random() < 0.6 else round(bpm, 2), hats, s
 
 
-def track(r, style, hard=None):
-    """The sound, and the right answers."""
+def track(r, style, hard=None, plan=None):
+    """The sound, and the right answers. A plan, if given, is used instead of making one up."""
     (lo, hi), pattern = STYLES.get(style, ((0, 0), "four"))
     kind = r.random()
     bpm = round(r.uniform(lo, hi)) if kind < 0.6 else round(r.uniform(lo, hi), 2)
@@ -171,6 +171,8 @@ def track(r, style, hard=None):
             swing = r.uniform(0, 0.25) if case.startswith("slow") and r.random() < 0.5 else 0
         else:
             case, plan = hard_drops(r, hard[1])
+    elif plan:
+        drift = 0.0
     else:
         plan = [(n, b, {}) for n, b in easy_sections(r)]
     bars = sum(b for _, b, _ in plan)
@@ -242,7 +244,7 @@ def track(r, style, hard=None):
                 if pattern == "four":
                     for s in (2, 6, 10, 14):
                         put(drums, kit.open, step(b, s), 0.16)
-                if k == n - 1 and r.random() < 0.7:
+                if k == n - 1 and r.random() < 0.7 and o.get("fill", True):
                     for s in (12, 13, 14, 15):
                         put(drums, kit.snare, step(b, s), 0.12 + 0.05 * (s - 12))
             elif name == "break" and r.random() < 0.35:
@@ -275,7 +277,7 @@ def track(r, style, hard=None):
             if full or (name in ("break", "build") and k % 2 == 0):
                 for s, m in tune:
                     put(music, synth([note(m, 3)], beatlen * 0.35, 4500 * bright, "sin" if shape == "sin" else "sq"), step(b, s), 0.13)
-            if k == 0 and name in ("drop", "break"):
+            if k == 0 and name in ("drop", "break") and o.get("crash", True):
                 put(drums, kit.crash, b * 4, 0.22)
         bar += n
         seen += 1

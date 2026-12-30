@@ -2,7 +2,7 @@
 // node player/tests/made-up-library.js FOLDER [how many tracks]   Needs ffmpeg for MP3 and M4A.
 // The export's grid is put where a player that keeps an MP3's padding would hear it, so it's late by a known amount.
 const fs=require("fs"),path=require("path"),vm=require("vm"),{execFile}=require("child_process"),H=path.join(__dirname,"..");
-const load=(...more)=>vm.runInThisContext(`(()=>{const module=undefined;${["plan.js","music.js",...more].map(f=>fs.readFileSync(path.join(H,f),"utf8")).join("\n")};return{plan,LIBRARY,render,secs,barAt,SR,KINDS,DEFAULTS,PACES,TEMPO,steps,choose,sounding,val,eqDb,M0,READY,now:()=>({SET,MIXES,MOVES,PACE,CONTROLS,M1,NOTES_ON_SET}),${more.length?"fromExport,sense,judge,listen,warp,waysOut,suits,wheelOf,beatsOf,nearest,lineUp,secAt,band,power,rises,crack,":""}lay(bpm){PACE=[[1,bpm]];LEGS=[{a:1,b:Infinity,v:bpm,k:0,t:0}]}}})()`);
+const load=(...more)=>vm.runInThisContext(`(()=>{const module=undefined;${["plan.js","music.js",...(more.length?["empties.js"]:[]),...more].map(f=>fs.readFileSync(path.join(H,f),"utf8")).join("\n")};return{plan,LIBRARY,render,secs,barAt,SR,KINDS,DEFAULTS,PACES,TEMPO,steps,choose,sounding,val,eqDb,M0,READY,now:()=>({SET,MIXES,MOVES,PACE,CONTROLS,M1,NOTES_ON_SET}),${more.length?"empties,levelsOf,fromExport,sense,judge,listen,warp,waysOut,suits,wheelOf,beatsOf,nearest,lineUp,secAt,band,power,rises,crack,":""}lay(bpm){PACE=[[1,bpm]];LEGS=[{a:1,b:Infinity,v:bpm,k:0,t:0}]}}})()`);
 const L=load();
 // A whole track at its own tempo, with a second drop: the first one again, after a breakdown
 async function song(t){L.lay(t.bpm);const x=await L.render({...t,at:1,from:1,to:1+t.bars},1,()=>0);const s=b=>Math.round(b*240/t.bpm*L.SR),C=t.drops[0].bar,O=t.out,i=C-8;
