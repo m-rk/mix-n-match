@@ -10,7 +10,7 @@ import numpy as np
 HOP = 64 / 22050.0
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "weights.json")) as _f:
     WEIGHTS = json.load(_f)
-CLAIM = 0.8  # how sure a drop has to be before we say there is one
+CLAIM = 0.8  # how sure a drop has to be before we say there is one. Not right often enough to fill one in without asking
 LEAN = 8.0  # how much better 80 to 95 BPM has to look than its double, when the double is what was heard
 SECOND_LOOK = True  # whether to search the whole track for a tempo when the hits don't line up with the one heard
 QUIET = -20  # dB below a track's loud parts: a bar with nothing above this counts as silent when looking for the start
@@ -300,8 +300,10 @@ def judge(z):
     edge, B = bars(z, g, one)
     found, best = drops(B, min(tempo_sure, placed))
     r = dict(g, bpm_sure=tempo_sure, one=one, one_sure=sure, edge=edge, bars=B, drops=[dict(time=float(edge[b]), bar=b, sure=p) for b, p in found],
-             best=[dict(time=float(edge[b]), bar=b, sure=p) for b, p in best], start=None)
-    if best:  # only as sure as the drop it's counted from
-        b = start(B, best[0][0])
-        r["start"] = None if b is None else float(edge[b])
+             best=[], start=None)
+    for b, p in best:  # each choice has its own start, only as sure as the drop it's counted from
+        s = start(B, b)
+        r["best"].append(dict(time=float(edge[b]), bar=b, sure=p, start=None if s is None else float(edge[s])))
+    if best:
+        r["start"] = r["best"][0]["start"]
     return r

@@ -14,9 +14,9 @@ Works out a track's BPM, grid, beat 1, drops and start, each with a certainty. I
 
 - **Tempo:** a small beat model hears two half-minutes. The tempo is then weighed against its half and its double, by where kicks, snares and hats fall within the beat. If the model heard a fast tempo, calling it 80 to 95 BPM takes stronger evidence, because broken beats can look half as fast.
 - **A second look:** when the hits line up poorly with that tempo, it searches the whole track for one that fits far better. That finds the tempo but not where the beats fall, so the tempo, beat 1 and drops are all marked unsure.
-- **First drop:** every bar competes with every other bar, and with there being no drop. The clues are what changes there in the bass, middle, top and drums, how far in it is, and whether other big changes fall on the same 4, 8 or 16-bar line. It offers three choices, and claims a drop only when it's at least 80% sure.
+- **First drop:** every bar competes with every other bar, and with there being no drop. The clues are what changes there in the bass, middle, top and drums, how far in it is, and whether other big changes fall on the same 4, 8 or 16-bar line. It offers three choices, and claims a drop only when it's at least 80% sure. On real music those claims aren't right often enough to fill a drop in, so the player's `from-analysis.js` always offers the three and waits for someone to pick.
 - **Later drops:** once the first is claimed, the bars after it are scored one at a time.
-- **Start:** a whole number of 4-bar blocks before the first choice of drop, at the furthest block with sound in at least 3 of its bars, with or without a beat. Sound means the bass, middle or top is within 20 dB of the track's loud parts. It's only as sure as that drop.
+- **Start:** a whole number of 4-bar blocks before the first choice of drop, at the furthest block with sound in at least 3 of its bars, with or without a beat. Sound means the bass, middle or top is within 20 dB of the track's loud parts. It's only as sure as that drop. Each of the three choices comes with its own start.
 
 ## Try it
 

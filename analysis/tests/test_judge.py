@@ -45,6 +45,17 @@ def test_start_counts_an_opening_without_a_beat_but_not_silence():
     assert judge.start(B, 40) == 8
 
 
+def test_each_choice_of_drop_has_its_own_start(monkeypatch):
+    B = track(n=96, drop=40)
+    for q in ("lo", "mid", "hi"):
+        B[q][:4] = -30  # nothing in the first 4 bars, so the furthest block depends on where the drop is
+    for name, answer in (("fit_grid", {}), ("check_tempo", ({}, 1.0)), ("search_tempo", None), ("beat_one", (0, 1.0)), ("bars", (np.arange(97.0), B)),
+                         ("first_drop", [(40, 0.9), (22, 0.05), (4, 0.01)])):
+        monkeypatch.setattr(judge, name, lambda *_, answer=answer: answer)
+    r = judge.judge({})
+    assert [d["start"] for d in r["best"]] == [4, 6, None] and r["start"] == 4
+
+
 def test_a_track_with_no_change_or_too_short_claims_nothing():
     assert judge.drops(track(drop=999))[0] == []
     assert judge.drops(track(n=8, drop=4)) == ([], [])
