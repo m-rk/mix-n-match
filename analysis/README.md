@@ -16,7 +16,7 @@ Works out a track's BPM, grid, beat 1, drops and start, each with a certainty. I
 - **A second look:** when the hits line up poorly with that tempo, it searches the whole track for one that fits far better. That finds the tempo but not where the beats fall, so the tempo, beat 1 and drops are all marked unsure.
 - **First drop:** every bar competes with every other bar, and with there being no drop. The clues are what changes there in the bass, middle, top and drums, how far in it is, and whether other big changes fall on the same 4, 8 or 16-bar line. It offers three choices, and claims a drop only when it's at least 80% sure.
 - **Later drops:** once the first is claimed, the bars after it are scored one at a time.
-- **Start:** a whole number of 4-bar blocks before the first choice of drop, at the furthest block that has a beat. It's only as sure as that drop.
+- **Start:** a whole number of 4-bar blocks before the first choice of drop, at the furthest block with sound in at least 3 of its bars, with or without a beat. Sound means the bass, middle or top is within 20 dB of the track's loud parts. It's only as sure as that drop.
 
 ## Try it
 
@@ -46,7 +46,7 @@ The `unseen` sets were listened to and scored after the rules were fixed. The `b
 | Drop among the best three | 28 of 30 | 28 of 30 |
 | First drop claimed, and right | 8 of 12 | 8 of 9 |
 | Drop claimed on a track without one | 0 of 3 | 0 of 3 |
-| Start right, where the drop is right | 22 of 22 | 21 of 21 |
+| Start right, where the drop is right | 10 of 22 | 11 of 21 |
 
 The one wrong tempo is a slow track at 88 BPM. The beat model heard it at double speed, and the lean away from 80 to 95 BPM kept it there, with high certainty.
 
@@ -59,11 +59,15 @@ The broken sets have loose, played-sounding beats and are harder:
 | First choice of drop right | 21 of 30 | 19 of 30 |
 | Drop among the best three | 23 of 30 | 26 of 30 |
 | First drop claimed, and right | 3 of 3 | 5 of 6 |
-| Start right | 22 of 26 | 24 of 27 |
+| Start right | 12 of 26 | 15 of 27 |
 
 Every wrong tempo there was halved, and one wasn't marked unsure. The scores first given here were wrong, because the made-up tracks were at fault: their drums stopped after the first bar of each section. The second look was worked out on those tracks, and hasn't been shown to help on proper ones.
 
-On set `2`, the easier tracks, 43 have a steady tempo: BPM 43, beat 1 40, first choice of drop 33, start 35. It claims 31 first drops, 29 of them right.
+On set `2`, the easier tracks, 43 have a steady tempo: BPM 43, beat 1 40, first choice of drop 33, start 32. It claims 31 first drops, 29 of them right.
+
+**The start rule does worse here than the one before it.** Over all eight made-up sets, on the 216 tracks with a steady tempo and a drop, it gets 135 starts right. The old rule, which waited for a beat, got 193. It got 22 of 22 and 21 of 21 on the drops sets, 22 of 26 and 24 of 27 on the broken ones, and 35 on set `2`.
+
+A check on real music decided it, with the marks written down first, and there the new rule was clearly better. The made-up tracks mislead here because of what they call the start. Many open with music that has no beat, and their answer is always the first beat after it. The new rule counts that music as part of the track, so it answers earlier.
 
 Beat 1 can be wrong while its certainty is high, and the drop and start then move with it.
 

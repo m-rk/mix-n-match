@@ -36,6 +36,15 @@ def test_no_drop_is_surer_than_the_tempo_allows():
     assert found == [] and best[0] == (32, 0.4)
 
 
+def test_start_counts_an_opening_without_a_beat_but_not_silence():
+    B = track(n=96, drop=40)
+    B["beat"][:16] = 0
+    assert judge.start(B, 40) == 0  # 16 bars of music before the beat comes in
+    for q in ("lo", "mid", "hi"):
+        B[q][:8] = -30
+    assert judge.start(B, 40) == 8
+
+
 def test_a_track_with_no_change_or_too_short_claims_nothing():
     assert judge.drops(track(drop=999))[0] == []
     assert judge.drops(track(n=8, drop=4)) == ([], [])

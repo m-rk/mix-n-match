@@ -13,6 +13,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "weights.json
 CLAIM = 0.8  # how sure a drop has to be before we say there is one
 LEAN = 8.0  # how much better 80 to 95 BPM has to look than its double, when the double is what was heard
 SECOND_LOOK = True  # whether to search the whole track for a tempo when the hits don't line up with the one heard
+QUIET = -20  # dB below a track's loud parts: a bar with nothing above this counts as silent when looking for the start
 
 
 def db(x):
@@ -276,10 +277,11 @@ def drops(B, cap=1.0):
 
 
 def start(B, drop):
-    """The start is a whole number of 4-bar blocks before the drop: the furthest block that has a beat."""
+    """The start is a whole number of 4-bar blocks before the drop: the furthest block with sound in it, with or without a beat."""
+    sound = np.maximum(np.maximum(B["lo"], B["mid"]), B["hi"]) > QUIET
     best = None
     for b in range(drop - 4, -1, -4):
-        if np.sum(B["beat"][b : b + 4] > WEIGHTS["beat_depth"]) >= 3:
+        if np.sum(sound[b : b + 4]) >= 3:
             best = b
     return best
 
