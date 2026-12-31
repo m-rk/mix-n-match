@@ -150,7 +150,20 @@ On the other six kinds, the scores are the same with the finder and without it. 
 | Jumps a quarter of a beat halfway, used | 13 | 10 | 11 | 1 | 16 | 0 | 5 |
 | Jumps a quarter of a beat three quarters through, used | 66 | 73 | 64 | 24 | 49 | 32 | 3 |
 
-So the player's own check has two weak spots, which the finder doesn't change. It often misses a jump late in a track. And when an off-beat bass is louder than the kick, it can take a grid that's a third or half a beat out. Tracks whose sound sits 70 ms off the grid are left out as off the grid, not as sliding, so the finder isn't asked about them.
+So on those tracks the player's own check had two weak spots, which the finder didn't change. It often missed a jump late in a track. And when an off-beat bass is louder than the kick, it can take a grid that's a third or half a beat out. Tracks whose sound sits 70 ms off the grid are left out as off the grid, not as sliding, so the finder isn't asked about them.
+
+## A grid that jumps
+
+The first weak spot now has its own check, in the player. It lays each eight bars of kicks and snares over one bar, and compares what comes after each point with what came before. If the drums fit clearly better somewhere else in the beat, the track is left out. Music that jumps while its grid doesn't is left out too.
+
+It was worked out on `build` and `unseen`. What it had to reach was written down before `fresh` was made: 50 more tracks of each kind, scored once. Wrong grids used, of 100 tries on each kind, before and after:
+
+| Grid | Tight | Loose | Halftime | Bass | Slow | Loud off-beat bass | Sound 70 ms off |
+|---|---|---|---|---|---|---|---|
+| Jumps halfway | 12, now 0 | 11, now 1 | 10, now 0 | 2, now 0 | 6, now 0 | 1, now 0 | 1, now 0 |
+| Jumps three quarters through | 58, now 4 | 80, now 1 | 63, now 4 | 34, now 1 | 62, now 6 | 39, now 6 | 4, now 0 |
+
+No other wrong grid got through more often. The cost was one halftime track of the 350, left out with its right grid. That's 1 in 50 for its kind, which is the most that was allowed. The second weak spot is still there.
 
 ## Licences
 

@@ -9,8 +9,8 @@ for(const[o,why]of[[{file:"missing"},/isn’t where/],[{grid:[]},/grid/],[{key:"
 // More than one tempo in the grid: each holds until the next starts
 const b=L.beatsOf([[1,120,1],[11,60,1]],15);A.deepStrictEqual([...b].slice(-6),[10,10.5,11,12,13,14]);A(Math.abs(b[0])<1e-9);
 // Lining up: right to 3 ms wherever the grid sits, and never half a beat or a third of one out
-const heard={};let worst=0;
-for(const s in STYLES){const t=beat(s),said=L.sense([t.x],SR),go=(off,bpm=t.bpm,o={})=>{const at=b=>t.late+off+b*240/bpm;return L.judge(said,{grid:[[at(0),bpm,1]],cues:{A:at(0),C:at(16),D:at(32),E:at(48),...o}})};
+const heard={},KEPT={};let worst=0;
+for(const s in STYLES){const t=beat(s),said=L.sense([t.x],SR);KEPT[s]={t,said};const go=(off,bpm=t.bpm,o={})=>{const at=b=>t.late+off+b*240/bpm;return L.judge(said,{grid:[[at(0),bpm,1]],cues:{A:at(0),C:at(16),D:at(32),E:at(48),...o}})};
   for(const off of[0,.0512,.057,-.057]){const r=go(off);A.strictEqual(r.skip,null,s+" "+r.skip);for(const b of[0,40,78])worst=Math.max(worst,Math.abs(L.secAt(r,b)-t.at(b)));heard[s]=r;A(Math.abs(r.bars-80)<=1);A.deepStrictEqual([r.drops[0].bar,r.D,r.E],[16,32,48])}
   for(const off of[t.T/2,-t.T/2,t.T/3,t.T/4,-t.T/4])A(/don’t fall|No steady/.test(go(off).skip),`${s} took a grid that's ${off.toFixed(3)} s out`);
   if(s==="dnb"||s==="house"){A(go(0,t.bpm*1.004).skip,s+" took a wrong tempo");const r=go(0,t.bpm+.004);A.strictEqual(r.skip,null);worst=Math.max(worst,Math.abs(L.secAt(r,78)-t.at(78)))}} // the export rounds its BPM, and that slide is taken out
@@ -33,6 +33,15 @@ for(const s of["breaks","dnb"])for(const stabs of[[.75,2.75],[1.75,3.75]]){const
   for(const m of[1/4,1/3,1/2])for(const w of[m,-m])A(L.confirms(beats(w*T),T,0,right).note,"moved "+w); // the drums were found at the grid's own place, and the finder says elsewhere
   for(const d of[.1,-.1,.3,1])A(L.confirms(beats(0,1+d/320),T,0,right).note,"drifts "+d);
   for(const c of[160,240])A(L.confirms(beats(0,1,c),T,0,right).note,"jumps at "+c)}
+// A grid that jumps to another part of the beat and stays there, or music that does so under a steady grid. A quiet ending isn't a jump
+{const OUT=/jumps to another|don’t fall|slides off/;let caught=0;
+for(const s in STYLES){const{t,said}=KEPT[s],T=t.T,grid=[[t.at(0),t.bpm,1]],cues={A:t.at(0),C:t.at(16)},at=b=>Math.round(t.at(b)*SR/64),cut=at(60);
+  for(const[b,w]of[[40,1/4],[56,1/3],[60,-1/4],[60,1/4],[60,1/2]]){const r=L.judge(said,{grid:[...grid,[t.at(b)+w*T,t.bpm,1]],cues});A(OUT.test(r.skip),`${s} took a grid that jumps ${w.toFixed(2)} of a beat at bar ${b}`);caught+=/jumps/.test(r.skip)}
+  const by=Math.round(T/4*SR/64),later=f=>f.map((v,i)=>i<cut?v:f[i-by]);A(OUT.test(L.judge({...said,kick:later(said.kick),snare:later(said.snare)},{grid,cues}).skip),s+" took music that jumps");
+  // From bar 60 only a hit halfway between the beats is left: high like a snare, or low like a kick
+  for(const left of["snare","kick"]){const end={kick:said.kick.slice().fill(0,cut),snare:said.snare.slice().fill(0,cut)};for(let b=240;at((b+1)/4)<end[left].length;b++)for(let d=-3;d<=3;d++)end[left][at((b+.5)/4)+d]=1-Math.abs(d)/4;
+    A(!/jumps/.test(L.judge({...said,...end},{grid,cues}).skip||""),`${s} seemed to jump at a quiet ending`)}}
+A(caught>10,caught+" jumps caught as jumps")}
 // Ways out. Levels in dB per bar: loud from C, bass gone at D, all back at E, bass gone again for good
 const lv=f=>Array.from({length:128},(_,i)=>f(i)),shape=(o={})=>({drops:[{bar:32}],bars:128,D:64,E:80,H:null,tot:lv(()=>-12),lo:lv(i=>i<32||i>=64&&i<80||i>=112?-40:-14),hi:lv(()=>-30),...o}),best=(o,k,p="normal")=>L.waysOut(o,k,p).sort((a,b)=>b.score-a.score)[0];
 A.strictEqual(best(shape(),16).leave,64);A(/second drop would have/.test(best(shape(),16).why));

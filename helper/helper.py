@@ -37,7 +37,7 @@ RULES = "; ".join([  # what the page may do. It can only talk to this helper, so
     "default-src 'none'", "script-src 'unsafe-inline' blob:", "worker-src blob:", "style-src 'unsafe-inline'", "font-src data:",
     "img-src data:", "connect-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"])
 # The end-of-set numbers the page may hand back. Numbers only, by these names, so nothing about a track can be in them
-NUMBERS = ("listed", "usable", "left_out", "gone", "missing", "streaming", "no_grid", "no_key", "no_cues", "cue_off", "no_drums", "drums_off", "slides", "other", "unsure", "confirmed", "shift_ms_middle", "shift_ms_most",
+NUMBERS = ("listed", "usable", "left_out", "gone", "missing", "streaming", "no_grid", "no_key", "no_cues", "cue_off", "no_drums", "drums_off", "slides", "jumps", "other", "unsure", "confirmed", "shift_ms_middle", "shift_ms_most",
            "tracks", "mixes", "set_s", "lost_ms", "skipped_ms", "waits", "failed")
 LONGEST = 2 * 44100 * 60 * 20  # bytes of sound the page may send for one track: 20 minutes
 

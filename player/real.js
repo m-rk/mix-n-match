@@ -56,6 +56,28 @@ function confirms(beats,T,shift,h){
   const e=at.map(a=>Math.abs(wrap(a-m))/2/Math.PI*h.T).sort((p,q)=>p-q);if(e[Math.floor((e.length-1)*.9)]>.01)return{note:"Our beat finder hears one steady tempo, and the grid doesn’t keep to it"};
   if(Math.abs(late)>Math.min(NUDGE,REACH*T)||Math.abs(late+shift)>.15*T)return{note:`Our beat finder puts the beat about ${Math.round(Math.abs(late)*1000)} ms ${late>0?"before":"after"} your grid`};
   return{shift:-late}}
+// Does the grid jump to another part of the beat and stay there? After a jump the drums play the same pattern as before, only moved.
+// So for each place it could happen, with two parts of eight bars or more after it, this asks where what comes after fits best on what
+// came before: on all of it together, or on any one part, as an ending is often like the intro. A quiet ending or an off-beat bass line
+// can also point elsewhere, but not with the whole of a pattern heard before. It looks at every place in the bar, as the count can slip
+// by a beat too. Most of the parts after it have to agree, and the moved pattern has to fit clearly better than the one in place.
+const SAME=.7,JUMP=.25,PER=96; // how well the moved pattern has to fit, where 1 is exactly the same, and how much better than in place; and steps in a beat
+function jumps(kick,snare,sr,use,at,T,shift){
+  const N=4*PER,step=T/PER,wide=Math.max(1,Math.round(.012/step)),wrap=k=>(k+N)%N,n=at.length;
+  // One part's drums laid over four beats, in each band, and forgiving 12 ms either way. Each band counts the same over the whole track
+  const parts=at.map(i=>[kick,snare].map(f=>{const q=new Float64Array(N);for(let j=0;j<32;j++)for(let k=0,p=(use[i+j]+shift)*sr/HOP;k<PER;k++,p+=step*sr/HOP){const m=Math.floor(p);if(m>=0&&m+1<f.length)q[j%4*PER+k]+=f[m]+(f[m+1]-f[m])*(p-m)}
+    const o=q.map((_,k)=>{let v=0;for(let d=-wide;d<=wide;d++)v+=q[wrap(k+d)]*(wide+1-Math.abs(d));return v/(wide+1)**2}),mean=o.reduce((a,v)=>a+v,0)/N;return o.map(v=>v-mean)}));
+  for(const b of[0,1]){const w=Math.sqrt(parts.reduce((a,q)=>q[b].reduce((s,v)=>s+v*v,a),0))||1;for(const q of parts)q[b]=q[b].map(v=>v/w)}
+  // How each part, moved by d, falls on itself and on each part before it. Everything else is sums of these
+  const on=parts.map((p,j)=>parts.slice(0,j+1).map(r=>{const c=new Float64Array(N);p.forEach((y,b)=>{const z=r[b];for(let d=0;d<N;d++){let v=0;for(let k=0;k<N-d;k++)v+=y[k+d]*z[k];for(let k=N-d;k<N;k++)v+=y[k+d-N]*z[k];c[d]+=v}});return c}));
+  const size=(a,z)=>{let v=0;for(let i=a;i<z;i++)for(let j=a;j<z;j++)v+=on[Math.max(i,j)][Math.min(i,j)][0];return Math.sqrt(Math.max(v,1e-12))},off=d=>Math.abs(d/PER-Math.round(d/PER)),top=(c,ok)=>c.reduce((m,v,d)=>ok(d)?Math.max(m,v):m,-1),home=d=>off(d)<=.08,away=d=>off(d)>=.15;
+  // How well parts a to z fit what came before s, at each move. A part with next to no drums is no guide
+  const fits=(a,z,s)=>{const u=size(a,z),w=size(0,s),c=new Float64Array(N).fill(-1),all=new Float64Array(N);for(let i=0;i<s;i++){const e=new Float64Array(N),r=size(i,i+1);for(let j=a;j<z;j++)on[j][i].forEach((v,d)=>e[d]+=v);e.forEach((v,d)=>{all[d]+=v;if(r>.15*w/s)c[d]=Math.max(c[d],v/u/r)})}return c.map((v,d)=>Math.max(v,all[d]/u/w))};
+  for(let s=2;s+2<=n;s++){
+    const c=fits(s,n,s),far=top(c,away),to=c.findIndex((v,d)=>away(d)&&v===far);if(far<SAME||far-top(c,home)<=JUMP)continue;
+    let yes=0;for(let j=s;j<n;j++){const p=fits(j,j+1,s);if(top(p,d=>Math.min(wrap(d-to),wrap(to-d))<=.05*PER)>top(p,home))yes++}
+    if(yes>=(n-s)*.6)return true}
+  return false}
 const HITLAG=.0028; // how much later the measure above peaks than the kick itself starts, from made-up kicks
 const db=v=>10*Math.log10(v+1e-10),avg=(a,i,j)=>{let s=0,n=0;for(let k=Math.max(0,i);k<Math.min(a.length,j);k++){s+=a[k];n++}return n?s/n:-100};
 // The three bands judge.py reads, as steep as it has them. The two lower ones don't need the full rate, which saves time
@@ -83,6 +105,7 @@ function judge({sr,end,low,high,all,kick,snare,parts},t){
   if(worst>SLIP||Math.abs(slope)*long>DRIFT*T||P.length<at.length*.27||P[P.length-1][0]-P[0][0]<long/2){
     // The parts disagree, but one off-beat bass line can do that. A beat finder that never saw the grid settles it, if it has heard the track
     const skip="The grid slides off the beat";if(!t.heard)return{skip,unsure:true};const v=confirms(use,T,whole.shift,t.heard);if(v.note)return{skip,note:v.note};base=v.shift+HITLAG;slope=0;confirmed=true}
+  if(jumps(kick,snare,sr,use,at,T,whole.shift))return{skip:"The grid jumps to another part of the beat"};
   const beats=raw.map(b=>b+base+slope*b-HITLAG),lead=Math.floor((c-a)/4),zero=c-lead*4,bar=q=>q===undefined?null:(nearest(raw,q)-zero)/4;
   const n=Math.floor((beats.length-zero+.1)/4),lo=[],hi=[],tot=[],mean=(e,i)=>{const p=Math.max(0,Math.round(beats[zero+i*4]*sr/HOP)),z=Math.min(e.length,Math.round(beats[zero+i*4+4]*sr/HOP));let s=0;for(let k=p;k<z;k++)s+=e[k];return db(s/Math.max(1,z-p))};
   for(let i=0;i<n;i++){lo.push(mean(low,i));hi.push(mean(high,i));tot.push(mean(all,i))}

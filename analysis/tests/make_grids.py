@@ -8,7 +8,8 @@
     slow     70 to 95 BPM, where a beat finder may hear double
     offbeat  a bass note halfway between the beats, louder than the kick
 
-SET is build or unseen. The rule was worked out on build, and unseen was scored once.
+SET is build, unseen or fresh. The beat finder's say was worked out on build, and unseen was scored once.
+The check for a grid that jumps was worked out on those two, and fresh was scored once.
 """
 import json
 import sys
@@ -20,7 +21,7 @@ from make_tracks import SR, broken, track
 from make_tracks import STYLES as DRUMS
 
 KINDS = ["tight", "loose", "half", "bass", "late", "slow", "offbeat"]
-SEEDS = {"build": 251, "unseen": 252}
+SEEDS = {"build": 251, "unseen": 252, "fresh": 253}
 HALF = ["half", "half bare", "half roll", "one drop"]
 for k in HALF:
     DRUMS["fast " + k] = ((165, 178), k)

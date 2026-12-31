@@ -1,5 +1,5 @@
 // ---- your own playlists, handed over by the helper. Opened as a plain file, the page keeps its made-up tracks
-const served=location.protocol==="http:"&&/^\/[\w-]{20,}\/$/.test(location.pathname),CODES={missing:LEFTOUT.missing,streaming:LEFTOUT.streaming,no_grid:"No beat grid",no_key:"No key",cue_off:"Cue C isn’t on a beat of the grid",no_drums:"No steady drums to line the grid up with",drums_off:"The drums don’t fall on the grid that cue C is on",slides:"The grid slides off the beat"};
+const served=location.protocol==="http:"&&/^\/[\w-]{20,}\/$/.test(location.pathname),CODES={missing:LEFTOUT.missing,streaming:LEFTOUT.streaming,no_grid:"No beat grid",no_key:"No key",cue_off:"Cue C isn’t on a beat of the grid",no_drums:"No steady drums to line the grid up with",drums_off:"The drums don’t fall on the grid that cue C is on",slides:"The grid slides off the beat",jumps:"The grid jumps to another part of the beat"};
 let REAL=null,LISTS=null,loading=null,turnOf=0,second=null;const HEARD={},COUNT={waits:0,failed:0};
 const ask=async p=>{const r=await fetch(p);if(!r.ok)throw Error(r.status);return r};
 // One track's sound, as Chrome decodes it: left and right at the player's own rate
