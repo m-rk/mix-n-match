@@ -1,23 +1,32 @@
 """Hands the player your rekordbox playlists and music, on this computer only.
 
     python3 helper/helper.py [--export FILE] [--page FILE] [--numbers FILE] [--no-open] [--check]
+                             [--model FILE [--heard FILE]]
 
 It reads rekordbox's own XML export and the music files it names, and changes neither. It never opens rekordbox's
 database. It answers only this computer, only at an address made up afresh each time, and hands over a file only by
 its number in the export, never by a path. Press Ctrl-C or close the window to stop it.
+
+With --model, the page can also ask our beat finder (analysis/finder.py) about a track it isn't sure of. The page sends the
+sound, which goes straight to the finder and never onto the disk. What it heard is kept in --heard, by track number.
 """
 import argparse
+import hashlib
 import hmac
+import importlib.util
 import json
 import math
 import os
 import re
 import secrets
+import select
 import signal
+import socket
 import stat
 import subprocess
 import sys
 import threading
+import time
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
@@ -28,8 +37,9 @@ RULES = "; ".join([  # what the page may do. It can only talk to this helper, so
     "default-src 'none'", "script-src 'unsafe-inline' blob:", "worker-src blob:", "style-src 'unsafe-inline'", "font-src data:",
     "img-src data:", "connect-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"])
 # The end-of-set numbers the page may hand back. Numbers only, by these names, so nothing about a track can be in them
-NUMBERS = ("listed", "usable", "left_out", "gone", "missing", "streaming", "no_grid", "no_key", "no_cues", "cue_off", "no_drums", "drums_off", "slides", "other", "shift_ms_middle", "shift_ms_most",
+NUMBERS = ("listed", "usable", "left_out", "gone", "missing", "streaming", "no_grid", "no_key", "no_cues", "cue_off", "no_drums", "drums_off", "slides", "other", "unsure", "confirmed", "shift_ms_middle", "shift_ms_most",
            "tracks", "mixes", "set_s", "lost_ms", "skipped_ms", "waits", "failed")
+LONGEST = 2 * 44100 * 60 * 20  # bytes of sound the page may send for one track: 20 minutes
 
 
 def number(text, other=0.0):
@@ -92,7 +102,8 @@ class Library:
             n = int(number(q.get("Num"), -1))
             if 0 <= n <= 7 and q.get("Start"):
                 cues["ABCDEFGH"[n]] = number(q.get("Start"))
-        return dict(k=k, name=e.get("Name") or "No name", artist=e.get("Artist") or "", genre=(e.get("Genre") or "").strip(), key=(e.get("Tonality") or "").strip(),
+        num = e.get("TrackID") or ""
+        return dict(k=k, id=num if re.fullmatch(r"[0-9]{1,18}", num) else None, name=e.get("Name") or "No name", artist=e.get("Artist") or "", genre=(e.get("Genre") or "").strip(), key=(e.get("Tonality") or "").strip(),
                     secs=number(e.get("TotalTime")), grid=[g for g in grid if g[1] > 0], cues=cues, path=path_of(e.get("Location")))
 
     def _lists(self, node, above, ids, places):
@@ -127,12 +138,133 @@ class Library:
             return None, "cloud"
         return (p, None) if os.access(p, os.R_OK) else (None, "blocked")
 
-    def playlist(self, n):
+    def playlist(self, n, finder=None):
         out = []
         for k in self.playlists[n]["tracks"]:
-            t = {x: v for x, v in self.tracks[k].items() if x != "path"}
-            out.append(dict(t, file=self.file(k)[1] or "ok"))
-        return dict(name=self.playlists[n]["name"], gone=self.playlists[n]["gone"], tracks=out)
+            t = {x: v for x, v in self.tracks[k].items() if x not in ("path", "id")}
+            path, why = self.file(k)
+            out.append(dict(t, file=why or "ok", heard=finder.known(self.tracks[k]["id"], path) if finder and path else None))
+        return dict(name=self.playlists[n]["name"], gone=self.playlists[n]["gone"], finder=bool(finder), tracks=out)
+
+
+class Finder:
+    """Our beat finder, as a program of its own that hears one track at a time. It starts when it's first needed.
+
+    What it heard is kept by the export's track number, with the file's size and time and the finder's own version. If any
+    of those changes, the track counts as not heard. Nothing kept says what a track is called or where it is.
+    """
+
+    IDLE, SLOWEST = 30, 90  # seconds until it's stopped when there's nothing to hear, and the longest it may take over one track
+
+    def __init__(self, folder, model, saved=None, python=sys.executable):
+        self.command, self.saved, self.program = [python, "-I", "-B", os.path.join(folder, "finder.py"), model], saved, None
+        self.one, self.idle, self.closed, version = threading.Lock(), None, False, hashlib.sha256()
+        for f in ("finder.py", "hear.py", "judge.py"):
+            with open(os.path.join(folder, f), "rb") as g:
+                version.update(g.read())
+        with open(model, "rb") as g:
+            while part := g.read(1 << 20):
+                version.update(part)
+        self.version, self.heard = version.hexdigest()[:16], {}
+        try:
+            with open(saved) as f:
+                v = json.load(f)
+            if v["version"] == self.version:
+                self.heard = dict(v["heard"])
+        except (OSError, TypeError, ValueError, KeyError):
+            pass
+
+    def known(self, num, path):
+        v = self.heard.get(num)
+        try:
+            s = os.stat(path)
+        except OSError:
+            return None
+        return v["beat"] if isinstance(v, dict) and v.get("file") == [s.st_size, s.st_mtime_ns] else None
+
+    def hear(self, num, path, sound, gone):
+        """The steady beat in this sound, or None if the finder couldn't be used. gone() says nobody is waiting any more."""
+        s = os.stat(path)
+        with self.one:
+            if self.idle:
+                self.idle.cancel()
+            beat = self._ask(sound, gone)
+            if beat is None:
+                self._stop()
+                return None
+            self.idle = threading.Timer(self.IDLE, self._rest)
+            self.idle.daemon = True
+            self.idle.start()
+            if num:
+                self.heard[num] = dict(file=[s.st_size, s.st_mtime_ns], beat=beat)
+                self._save()
+            return beat
+
+    def _ask(self, sound, gone):
+        if self.closed or gone():
+            return None
+        if self.program is None or self.program.poll() is not None:
+            self._stop()
+            try:
+                self.program = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+            except OSError:
+                return None
+        p = self.program
+
+        def give():
+            try:
+                p.stdin.write(b"%d\n" % (len(sound) // 2))
+                p.stdin.write(sound)
+                p.stdin.flush()
+            except (OSError, ValueError):
+                pass
+
+        threading.Thread(target=give, daemon=True).start()
+        end = time.monotonic() + self.SLOWEST
+        while not select.select([p.stdout], [], [], 0.2)[0]:
+            if self.closed or gone() or time.monotonic() > end:
+                return None
+        try:
+            v = json.loads(p.stdout.readline())
+            return {k: float(v[k]) for k in ("T", "p", "slide") if k in v and math.isfinite(v[k])}
+        except (ValueError, TypeError):  # it stopped, or can't run here
+            return None
+
+    def _save(self):
+        if not self.saved:
+            return
+        try:
+            with open(self.saved + ".new", "w") as f:
+                json.dump(dict(version=self.version, heard=self.heard), f)
+            os.replace(self.saved + ".new", self.saved)
+        except OSError:
+            pass  # it's still known until the helper stops
+
+    def _rest(self):
+        if self.one.acquire(blocking=False):
+            try:
+                self._stop()
+            finally:
+                self.one.release()
+
+    def _stop(self):
+        p, self.program = self.program, None
+        if p is None:
+            return
+        p.kill()
+        p.wait()
+        for f in (p.stdin, p.stdout):
+            try:
+                f.close()
+            except OSError:
+                pass
+
+    def close(self):
+        self.closed = True
+        with self.one:
+            if self.idle:
+                self.idle.cancel()
+            self._stop()
 
 
 class Helper(BaseHTTPRequestHandler):
@@ -179,7 +311,7 @@ class Helper(BaseHTTPRequestHandler):
         if ask == ("library", None):
             return self._json([dict(name=p["name"], count=len(p["tracks"]) + p["gone"]) for p in L.playlists])
         if ask and ask[0] == "playlist" and ask[1] is not None and ask[1] < len(L.playlists):
-            return self._json(L.playlist(ask[1]))
+            return self._json(L.playlist(ask[1], self.server.finder))
         if ask and ask[0] == "audio" and ask[1] is not None:
             return self._audio(ask[1])
         self._no()
@@ -206,9 +338,30 @@ class Helper(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, TimeoutError):
                 self.close_connection = True
 
+    def _gone(self):
+        """Whether the page has closed or given up on this answer."""
+        try:
+            return bool(select.select([self.connection], [], [], 0)[0]) and not self.connection.recv(1, socket.MSG_PEEK)
+        except (OSError, ValueError):
+            return True
+
+    def _hear(self, k, size):
+        path = self.server.library.file(k)[0]
+        if not self.server.finder or not path or not 2 * 44100 <= size <= LONGEST or size % 2:
+            return self._no()
+        try:
+            sound = self.rfile.read(size)
+            beat = self.server.finder.hear(self.server.library.tracks[k]["id"], path, sound, self._gone) if len(sound) == size else None
+            return self._no(503) if beat is None else self._json(beat)
+        except (OSError, TimeoutError):  # the page closed, or the file went away
+            self.close_connection = True
+
     def do_POST(self):
         size = int(number(self.headers.get("Content-Length"), -1))
-        if self._allowed() != ("numbers", None) or not self.headers.get("Origin") or not 0 < size < 4000:
+        ask = self._allowed()
+        if ask and ask[0] == "hear" and ask[1] is not None and self.headers.get("Origin"):
+            return self._hear(ask[1], size)
+        if ask != ("numbers", None) or not self.headers.get("Origin") or not 0 < size < 4000:
             return self._no()
         try:
             v = json.loads(self.rfile.read(size))
@@ -237,11 +390,21 @@ def check(library):
     print(f"Playlists: {len(sizes)}, with 5 or more such tracks: {sum(n >= 5 for n in sizes)}, with 20 or more: {sum(n >= 20 for n in sizes)}")
 
 
-def serve(library, page, numbers=None, port=0):
+def serve(library, page, numbers=None, port=0, finder=None):
     s = ThreadingHTTPServer(("127.0.0.1", port), Helper)
     s.daemon_threads = True
-    s.library, s.page, s.numbers, s.token = library, page, numbers, secrets.token_urlsafe(24)
+    s.library, s.page, s.numbers, s.finder, s.token = library, page, numbers, finder, secrets.token_urlsafe(24)
     return s, f"http://127.0.0.1:{s.server_port}/{s.token}/"
+
+
+def finder_for(folder, model, saved):
+    """The beat finder, or None if this Python can't run it. The player does without."""
+    if not model or not all(importlib.util.find_spec(m) for m in ("numpy", "scipy", "soxr", "torch", "beat_this")):
+        return None
+    try:
+        return Finder(folder, model, saved)
+    except OSError:
+        return None
 
 
 def main():
@@ -250,6 +413,9 @@ def main():
     a.add_argument("--export", help="rekordbox's XML export. Without this, the newest one in your home folder")
     a.add_argument("--page", default=os.path.join(here, "..", "player", "mix-n-match.html"))
     a.add_argument("--numbers", help="where to keep the last set's numbers: counts and times, no names")
+    a.add_argument("--finder", default=os.path.join(here, "..", "analysis"), help="the folder with finder.py")
+    a.add_argument("--model", help="the beat finder's model. Without it, the page does without the finder")
+    a.add_argument("--heard", help="where to keep what the beat finder heard: track numbers and times, no names")
     a.add_argument("--no-open", action="store_true", help="print the address and don't open Chrome")
     a.add_argument("--check", action="store_true", help="print counts of what can be played, and stop")
     a = a.parse_args()
@@ -265,7 +431,7 @@ def main():
         sys.exit(f"That export can't be read ({type(e).__name__}). Nothing was changed.")
     if a.check:
         return check(library)
-    s, address = serve(library, a.page, a.numbers)
+    s, address = serve(library, a.page, a.numbers, finder=finder_for(a.finder, a.model, a.heard))
     print(f"{len(library.tracks)} tracks and {len(library.playlists)} playlists. Nothing in rekordbox or your music is changed.")
     stop = lambda *_: threading.Thread(target=s.shutdown, daemon=True).start()
     for n in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -277,6 +443,8 @@ def main():
     else:
         print("Open this in Chrome, on this computer:\n" + address, flush=True)
     s.serve_forever(poll_interval=0.2)
+    if s.finder:
+        s.finder.close()
     s.server_close()
     print("Stopped.")
 

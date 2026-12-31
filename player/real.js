@@ -15,7 +15,7 @@ const LEFTOUT={missing:"The file isn’t where rekordbox says",streaming:"Stream
 const plain=s=>s.replace(/</g,"‹").replace(/>/g,"›").replace(/"/g,"”").replace(/&(?=[#\w]+;)/g,"＆"); // a name can never become part of the page
 // What can be told from the export alone. `skip` says why a track can't be used.
 function fromExport(r){
-  const t={k:r.k,name:plain(r.name).slice(0,60),artist:plain(r.artist).slice(0,60),genre:plain(r.genre)||"No genre",wheel:wheelOf(r.key),real:true,cues:r.cues,grid:r.grid,sections:[]};t.key=t.wheel?keyName(t.wheel):"";
+  const t={k:r.k,heard:r.heard,name:plain(r.name).slice(0,60),artist:plain(r.artist).slice(0,60),genre:plain(r.genre)||"No genre",wheel:wheelOf(r.key),real:true,cues:r.cues,grid:r.grid,sections:[]};t.key=t.wheel?keyName(t.wheel):"";
   const{A,C}=r.cues;let no=r.file!=="ok"?LEFTOUT[r.file]||LEFTOUT.unknown:!r.grid.length?"No beat grid":!t.wheel?(r.key?"A key we can’t read":"No key"):A===undefined||C===undefined?`No hot cue ${A===undefined?C===undefined?"A or C":"A":"C"}`:C<=A?"Cue C comes before cue A":null;
   if(!no){const b=beatsOf(r.grid,Math.max(C,r.secs)+5),i=nearest(b,C),T=(b[i+1]||b[i])-b[i]||60/r.grid[0][1];if(Math.abs(b[i]-C)>OFF*T)no="Cue C isn’t on a beat of the grid"}
   return{...t,skip:no}}
@@ -45,6 +45,17 @@ function lineUp(kick,snare,sr,beats,T,mid=0,reach=Math.min(NUDGE,REACH*T)){
   // The kick gives the exact time: a clap is several quick bursts, and its loudest can be 30 ms late
   let at=best,top=0,most=0;for(let k=0;k<N;k++)most=Math.max(most,K[0][k]+K[1][k]+K[2][k]+K[3][k]);for(let k=Math.max(0,best-45);k<=Math.min(N-1,best+45);k++){const v=K[0][k]+K[1][k]+K[2][k]+K[3][k];if(v>top&&near(k)){top=v;at=k}}if(top<most*.3)at=best;
   return{shift:at*step-T/2,clear:w[best]/(mean+1e-9),away:out/(mean+1e-9),hit:any,share:w[best]/(any+1e-9)}}
+// Does the beat finder's own steady beat, {T, p, slide} from analysis/finder.py, say the same as this grid? Same tempo, every beat
+// within 10 ms once one shift is taken out, that shift no more than any grid may be moved, and near where the
+// drums were found: a bass note just behind the kick can pull those 40 ms late. Otherwise `note` says what it heard.
+// Half or double the tempo isn't enough: that couldn't show a grid that's half a beat out.
+function confirms(beats,T,shift,h){
+  if(!(h.T>0)||h.slide>.02)return{note:"Our beat finder couldn’t find a steady beat in it"};
+  if(Math.abs(h.T/T-1)>.0015)return{note:`Our beat finder hears ${Math.round(600/h.T)/10} BPM, and the grid says ${Math.round(600/T)/10}`};
+  let x=0,y=0;const at=Array.from(beats,b=>2*Math.PI*(b-h.p)/h.T);for(const a of at){x+=Math.cos(a);y+=Math.sin(a)}const m=Math.atan2(y,x),wrap=a=>a-Math.round(a/2/Math.PI)*2*Math.PI,late=m/2/Math.PI*h.T;
+  const e=at.map(a=>Math.abs(wrap(a-m))/2/Math.PI*h.T).sort((p,q)=>p-q);if(e[Math.floor((e.length-1)*.9)]>.01)return{note:"Our beat finder hears one steady tempo, and the grid doesn’t keep to it"};
+  if(Math.abs(late)>Math.min(NUDGE,REACH*T)||Math.abs(late+shift)>.15*T)return{note:`Our beat finder puts the beat about ${Math.round(Math.abs(late)*1000)} ms ${late>0?"before":"after"} your grid`};
+  return{shift:-late}}
 const HITLAG=.0028; // how much later the measure above peaks than the kick itself starts, from made-up kicks
 const db=v=>10*Math.log10(v+1e-10),avg=(a,i,j)=>{let s=0,n=0;for(let k=Math.max(0,i);k<Math.min(a.length,j);k++){s+=a[k];n++}return n?s/n:-100};
 // The three bands judge.py reads, as steep as it has them. The two lower ones don't need the full rate, which saves time
@@ -68,15 +79,17 @@ function judge({sr,end,low,high,all,kick,snare,parts},t){
   const P=[];for(const i of at){const q=part(i,whole.shift,.12*T);if(q&&(q.clear>=8||q.clear>=2.5&&q.share>=.5))P.push([use[i+16],q.shift])}
   if(P.length<3)return{skip:"No steady drums to line the grid up with"};
   const mid=v=>{const s=[...v].sort((p,q)=>p-q);return s[s.length>>1]},g=[];for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++)if(P[j][0]-P[i][0]>20)g.push((P[j][1]-P[i][1])/(P[j][0]-P[i][0]));
-  const long=use[use.length-1]-use[0],slope=g.length?mid(g):0,base=mid(P.map(([s,v])=>v-slope*s)),miss=P.map(([s,v])=>Math.abs(v-slope*s-base)).sort((p,q)=>p-q),worst=miss[Math.floor((miss.length-1)*.9)];
-  if(worst>SLIP||Math.abs(slope)*long>DRIFT*T||P.length<at.length*.27||P[P.length-1][0]-P[0][0]<long/2)return{skip:"The grid slides off the beat"};
+  const long=use[use.length-1]-use[0];let confirmed=false,slope=g.length?mid(g):0,base=mid(P.map(([s,v])=>v-slope*s)),miss=P.map(([s,v])=>Math.abs(v-slope*s-base)).sort((p,q)=>p-q),worst=miss[Math.floor((miss.length-1)*.9)];
+  if(worst>SLIP||Math.abs(slope)*long>DRIFT*T||P.length<at.length*.27||P[P.length-1][0]-P[0][0]<long/2){
+    // The parts disagree, but one off-beat bass line can do that. A beat finder that never saw the grid settles it, if it has heard the track
+    const skip="The grid slides off the beat";if(!t.heard)return{skip,unsure:true};const v=confirms(use,T,whole.shift,t.heard);if(v.note)return{skip,note:v.note};base=v.shift+HITLAG;slope=0;confirmed=true}
   const beats=raw.map(b=>b+base+slope*b-HITLAG),lead=Math.floor((c-a)/4),zero=c-lead*4,bar=q=>q===undefined?null:(nearest(raw,q)-zero)/4;
   const n=Math.floor((beats.length-zero+.1)/4),lo=[],hi=[],tot=[],mean=(e,i)=>{const p=Math.max(0,Math.round(beats[zero+i*4]*sr/HOP)),z=Math.min(e.length,Math.round(beats[zero+i*4+4]*sr/HOP));let s=0;for(let k=p;k<z;k++)s+=e[k];return db(s/Math.max(1,z-p))};
   for(let i=0;i<n;i++){lo.push(mean(low,i));hi.push(mean(high,i));tot.push(mean(all,i))}
   const top=mid(tot.slice(lead,lead+16));let bars=n;while(bars>lead&&tot[bars-1]<top-24)bars--;
   if(bars-lead<24)return{skip:"Under 24 bars after the drop"};
   const D=bar(t.cues.D),E=bar(t.cues.E),marks=[["Intro",0],["Drop",lead],["Breakdown",D],["Second drop",E]].filter(([w,b],i)=>i<2||b>lead&&b<bars).sort((p,q)=>p[1]-q[1]);
-  return{skip:null,beats,zero,bars,out:bars,bpm:Math.round(600/T)/10,bpm_sure:1,one_sure:1,start:beats[zero],drops:[{time:beats[c],bar:lead,sure:1}],D,E,H:bar(t.cues.H),lo,hi,tot,shift:base-HITLAG,empties:empties(levelsOf(parts,Array.from({length:n+1},(_,i)=>beats[zero+i*4]??end),sr),lead),
+  return{skip:null,confirmed,beats,zero,bars,out:bars,bpm:Math.round(600/T)/10,bpm_sure:1,one_sure:1,start:beats[zero],drops:[{time:beats[c],bar:lead,sure:1}],D,E,H:bar(t.cues.H),lo,hi,tot,shift:base-HITLAG,empties:empties(levelsOf(parts,Array.from({length:n+1},(_,i)=>beats[zero+i*4]??end),sr),lead),
     sections:marks.map(([w,b],i)=>[w,b,marks[i+1]?marks[i+1][1]:bars]).filter(([,p,q])=>q>p)}}
 // Is there bass in these bars? Measured against the track's own bassiest stretch. Hot cue C is the drop, but in many tracks the bass comes later
 const bassy=t=>t.top??(t.top=[...t.lo].sort((a,b)=>b-a)[Math.floor(t.lo.length*.2)]),hasBass=(t,a,b)=>avg(t.lo,a,b)>bassy(t)-9;
@@ -115,4 +128,4 @@ function warp(pcm,sr,t){
   const fade=Math.min(len,Math.round(.004*SR));for(let i=0;i<fade;i++){l[i]*=i/fade;r[i]*=i/fade}return out}
 // One piece of work for the background: listen to a track, fit it to the set, or make a made-up one
 async function job(q,rest){if(q.listen)return listen(q.pcm,q.sr,q.listen);const x=q.pcm?warp(q.pcm,q.sr,q.t):await render(q.t,q.slow,rest);return{x,p:peaks(x,q.t,q.slow)}}
-if(typeof module!=="undefined")module.exports={crack,rises,band,power,wheelOf,beatsOf,nearest,fromExport,lineUp,sense,judge,listen,waysOut,suits,warp,secAt};
+if(typeof module!=="undefined")module.exports={crack,rises,band,power,wheelOf,beatsOf,nearest,fromExport,lineUp,sense,confirms,judge,listen,waysOut,suits,warp,secAt};

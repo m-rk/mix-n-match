@@ -59,7 +59,7 @@ Choose the genres, how far the key can move, and the pace. Turn off any transiti
 
 - **The fixes are only examples.** They're on the made-up tracks, and accepting one changes nothing outside the page.
 - **It needs your cues.** It doesn't find the start or the drop for you yet, so a track without hot cues A and C is left out.
-- **It can't play everything.** Streaming tracks are left out, and so are tracks whose grid drifts off the drums. It tells you which, and why.
+- **It can't play everything.** Streaming tracks are left out, and so are tracks whose grid seems to drift off the drums. It tells you which, and why. Some of those grids are right: [the beat finder](docs/details.md#your-own-playlists), an optional extra, lets in the ones it agrees with.
 - **It plays MP3, M4A and WAV,** in Chrome only.
 - **It shows you, but doesn't listen to you.** It can't yet follow what you do on your own decks.
 

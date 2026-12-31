@@ -20,6 +20,19 @@ for(const s of["breaks","dnb"])for(const stabs of[[.75,2.75],[1.75,3.75]]){const
   const r=go(0);A.strictEqual(r.skip,null,s+" "+r.skip);A(Math.abs(L.secAt(r,40)-t.at(40))<.005);
   for(const off of[t.T/4,-t.T/4,t.T/2,-t.T/2])A(go(off).skip,`${s} with stabs took a grid that's ${off.toFixed(3)} s out`);
   for(const d of[.1,-.1])A(go(0,1+d/320).skip,`${s} with stabs took a grid that drifts ${d} of a beat`)}
+// A bass note close behind the kick can make a right grid seem to slide. The beat finder, which never saw the grid, can settle that
+{const t=beat("dnb"),said=L.sense([t.x],SR),kick=said.kick.slice(),T=t.T;for(let b=64;b<320;b++)if(b>>5&1)for(let d=-2;d<=3;d++){const i=Math.round((t.at(b/4)+.12*T)*SR/64)+d;if(i<kick.length)kick[i]=Math.max(kick[i],1.4*(1-Math.abs(d)/5))}
+  const go=(heard,{off=0,q=1,jump=null}={})=>{const at=b=>t.late+off+b*4*T*q,grid=[[at(0),t.bpm/q,1]];if(jump)grid.push([at(jump)+T/4,t.bpm,1]);return L.judge({...said,kick},{grid,cues:{A:at(0),C:at(16)},heard})},right={T,p:t.at(3),slide:.002},no=(r,w)=>{A.strictEqual(r.skip,"The grid slides off the beat");A(w.test(r.note),r.note)};
+  A.deepStrictEqual(go(),{skip:"The grid slides off the beat",unsure:true}); // not heard yet
+  for(const off of[0,.03,-.03]){const r=go(right,{off});A.strictEqual(r.skip,null,r.note);A(r.confirmed);for(const b of[0,40,70])A(Math.abs(L.secAt(r,b)-t.at(b))<.003)}
+  no(go({}),/couldn’t find/);no(go({...right,slide:.03}),/couldn’t find/);no(go({...right,p:right.p+T/2}),/puts the beat about \d+ ms/);
+  for(const k of[2,.5,1.004])no(go({...right,T:T*k}),/hears [\d.]+ BPM, and the grid says 174/);
+  // The other way round: the finder is right and the grid is not
+  const beats=(off=0,q=1,cut=1e9)=>Float64Array.from({length:320},(_,i)=>t.at(0)+off+i*T*q+(i>=cut?T/4:0));
+  A(Math.abs(L.confirms(beats(.03),T,-.03,right).shift+.03)<1e-6);
+  for(const m of[1/4,1/3,1/2])for(const w of[m,-m])A(L.confirms(beats(w*T),T,0,right).note,"moved "+w); // the drums were found at the grid's own place, and the finder says elsewhere
+  for(const d of[.1,-.1,.3,1])A(L.confirms(beats(0,1+d/320),T,0,right).note,"drifts "+d);
+  for(const c of[160,240])A(L.confirms(beats(0,1,c),T,0,right).note,"jumps at "+c)}
 // Ways out. Levels in dB per bar: loud from C, bass gone at D, all back at E, bass gone again for good
 const lv=f=>Array.from({length:128},(_,i)=>f(i)),shape=(o={})=>({drops:[{bar:32}],bars:128,D:64,E:80,H:null,tot:lv(()=>-12),lo:lv(i=>i<32||i>=64&&i<80||i>=112?-40:-14),hi:lv(()=>-30),...o}),best=(o,k,p="normal")=>L.waysOut(o,k,p).sort((a,b)=>b.score-a.score)[0];
 A.strictEqual(best(shape(),16).leave,64);A(/second drop would have/.test(best(shape(),16).why));

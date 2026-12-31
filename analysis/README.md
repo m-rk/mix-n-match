@@ -113,6 +113,41 @@ It can't hear everything:
 - When a loud kick covers the bass, the bass leaving can go unheard. It may name the music instead.
 - A fade has no exact bar, so it's always less sure of one.
 
+## The beat finder's say on a grid
+
+`finder.py` lets the player's helper ask the beat finder about a track. It hears the sound and never the grid, and answers with one steady beat. The player asks only when the drums seem to slide against the grid. The track is used if the finder hears the same tempo, and every beat agrees to within 10 ms once one shift is taken out. Half or double the tempo isn't enough, as that couldn't show a grid that's half a beat out.
+
+`tests/make_grids.py` makes seven kinds of track to test that, 50 of each in `unseen`. Each is tried with its right grid and 16 wrong ones.
+
+```sh
+python tests/make_grids.py OUT unseen bass 0 50
+FINDER="python small0.ckpt" node ../player/tests/grids.js OUT/bass_unseen_*.mp3
+```
+
+On those 350 tracks, the finder let in no wrong grid that the player's own check had kept out. It helped one kind, the bass note just behind the kick. Its scores, without the finder and with it:
+
+| Bass note just behind the kick | Without | With |
+|---|---|---|
+| Right grid, left out | 31 of 50 | 7 of 50 |
+| Right grid, sound 50 ms off it, left out | 62 of 100 | 22 of 100 |
+| Right grid, BPM rounded, left out | 28 of 50 | 7 of 50 |
+
+On the other six kinds, the scores are the same with the finder and without it. Each wrong grid was tried 100 times on each kind:
+
+| Grid | Tight | Loose | Halftime | Bass | Slow | Loud off-beat bass | Sound 70 ms off |
+|---|---|---|---|---|---|---|---|
+| Right, left out (of 50) | 0 | 3 | 2 | 7 with, 31 without | 1 | 18 | 50 |
+| Moved a quarter of a beat, used | 0 | 1 | 0 | 3 | 0 | 0 | 0 |
+| Moved a third of a beat, used | 0 | 0 | 0 | 1 | 0 | 18 | 0 |
+| Moved half a beat, used | 0 | 1 | 2 | 0 | 1 | 36 | 0 |
+| Drifts a tenth of a beat, used | 0 | 0 | 0 | 10 | 0 | 0 | 0 |
+| Drifts 0.3 of a beat, used | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
+| Drifts a whole beat, used | 0 | 0 | 0 | 2 | 0 | 1 | 0 |
+| Jumps a quarter of a beat halfway, used | 13 | 10 | 11 | 1 | 16 | 0 | 5 |
+| Jumps a quarter of a beat three quarters through, used | 66 | 73 | 64 | 24 | 49 | 32 | 3 |
+
+So the player's own check has two weak spots, which the finder doesn't change. It often misses a jump late in a track. And when an off-beat bass is louder than the kick, it can take a grid that's a third or half a beat out. Tracks whose sound sits 70 ms off the grid are left out as off the grid, not as sliding, so the finder isn't asked about them.
+
 ## Licences
 
 All the test music is made by `tests/make_tracks.py`. Nothing is sampled.

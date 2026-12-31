@@ -4,13 +4,16 @@ import http.client
 import json
 import os
 import sys
+import socket
+import stat
 import threading
+import time
 from urllib.parse import quote
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from helper import Library, check, newest_export, path_of, serve
+from helper import Finder, Library, check, finder_for, newest_export, path_of, serve
 
 NAMES = ['Näme 50% #1 & "two" <b>', "Plain", "Gone", "Streamed", "Picture"]
 
@@ -119,6 +122,113 @@ def test_changes_nothing(run):
     for m in ("PUT", "DELETE", "HEAD", "OPTIONS"):
         assert ask(root + "/audio/0", m)[0] == 501
     assert look() == before
+
+
+# Stands in for the beat finder: it counts what it's given. The first sample says what else to do
+FAKE = """
+import json, os, sys, time
+open(sys.argv[1] + ".pid", "w").write(str(os.getpid()))
+while line := sys.stdin.buffer.readline():
+    n = int(line) * 2
+    b = sys.stdin.buffer.read(n)
+    how = b[0]
+    if how == 1: sys.exit(1)
+    if how == 2: time.sleep(60)
+    print(json.dumps({} if how == 3 else dict(T=0.5, p=len(b) / 1e6, slide=0.001, name="a name")), flush=True)
+"""
+SOUND_BYTES = 2 * 44100 * 2
+
+
+@pytest.fixture
+def finder(run, tmp_path_factory):
+    s, root, ask, tmp, files = run
+    d = tmp_path_factory.mktemp("finder")
+    for f, text in (("finder.py", FAKE), ("hear.py", ""), ("judge.py", ""), ("model", "m")):
+        (d / f).write_text(text)
+    make = lambda: Finder(str(d), str(d / "model"), str(d / "heard.json"))
+    s.finder = make()
+    me = f"http://127.0.0.1:{s.server_port}"
+    hear = lambda k, how=0, size=SOUND_BYTES, **h: ask(root + f"/hear/{k}", "POST", bytes([how]) + bytes(size - 1), **(h or dict(Origin=me)))
+    yield s, root, ask, files, d, hear, make
+    if s.finder:
+        s.finder.close()
+
+
+def running(d):
+    """Whether the fake finder is still there."""
+    try:
+        os.kill(int((d / "model.pid").read_text()), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def soon(f):
+    end = time.monotonic() + 5
+    while not f() and time.monotonic() < end:
+        time.sleep(0.02)
+    return f()
+
+
+def test_asks_the_finder_and_keeps_what_it_heard(finder):
+    s, root, ask, files, d, hear, make = finder
+    listed = lambda: {t["k"]: t["heard"] for t in json.loads(ask(root + "/playlist/0")[1])["tracks"]}
+    assert set(listed().values()) == {None}
+    beat = dict(T=0.5, p=SOUND_BYTES / 1e6, slide=0.001)
+    code, body, _ = hear(0)
+    assert code == 200 and json.loads(body) == beat and listed()[0] == beat and listed()[1] is None
+    assert json.loads(hear(1, 3)[1]) == {} and listed()[1] == {}  # heard, and no steady beat in it
+    kept = (d / "heard.json").read_text()
+    assert set(json.loads(kept)["heard"]) == {"11", "12"} and stat.S_ISREG(os.stat(d / "heard.json").st_mode)
+    assert not any(w in kept for w in ("name", "Plain", "Nobody", ".mp3", str(files[0].parent)))
+    s.finder.close()
+    s.finder = make()  # started again: it's still known
+    assert listed()[0] == beat
+    os.utime(files[0], ns=(1, 1))  # the file changed
+    assert listed()[0] is None and listed()[1] == {}
+    (d / "judge.py").write_text("# a new version")
+    s.finder = make()
+    assert set(listed().values()) == {None}
+
+
+def test_the_finder_is_only_for_this_page_and_real_tracks(finder):
+    s, root, ask, files, d, hear, make = finder
+    assert hear(0, Origin="http://evil.example")[0] == 404 and hear(0, Host_="x")[0] == 404
+    assert [hear(k)[0] for k in (2, 3, 4, 99)] == [404] * 4  # gone, streaming, a picture, not there
+    assert hear(0, size=1000)[0] == 404 and hear(0, size=SOUND_BYTES + 1)[0] == 404
+    assert not (d / "model.pid").exists()  # it never even started
+    s.finder = None
+    assert hear(0)[0] == 404 and json.loads(ask(root + "/playlist/0")[1])["finder"] is False
+
+
+def test_carries_on_when_the_finder_fails(finder):
+    s, root, ask, files, d, hear, make = finder
+    assert hear(0, 1)[0] == 503 and hear(0)[0] == 200  # it stopped, and is started again for the next one
+    s.finder.SLOWEST = 0.3
+    assert hear(0, 2)[0] == 503 and soon(lambda: not running(d))
+
+
+def test_the_finder_stops_when_the_page_closes_and_when_idle(finder):
+    s, root, ask, files, d, hear, make = finder
+    c = socket.create_connection(("127.0.0.1", s.server_port))
+    c.sendall(f"POST {root}/hear/0 HTTP/1.1\r\nHost: 127.0.0.1:{s.server_port}\r\nOrigin: http://127.0.0.1:{s.server_port}\r\nContent-Length: {SOUND_BYTES}\r\n\r\n".encode() + b"\2" + bytes(SOUND_BYTES - 1))
+    assert soon(lambda: running(d))
+    c.close()
+    assert soon(lambda: not running(d))
+    s.finder.IDLE = 0.2
+    assert hear(0)[0] == 200 and running(d) and soon(lambda: not running(d)) and hear(0)[0] == 200
+    s.finder.IDLE = 30
+    assert hear(0)[0] == 200 and running(d)
+    s.finder.close()
+    assert not running(d)
+
+
+def test_does_without_the_finder_when_it_cannot_run(tmp_path, monkeypatch):
+    assert finder_for(str(tmp_path), None, None) is None
+    monkeypatch.setattr("importlib.util.find_spec", lambda m: None if m == "beat_this" else True)
+    assert finder_for(str(tmp_path), "model", None) is None
+    monkeypatch.setattr("importlib.util.find_spec", lambda m: True)
+    assert finder_for(str(tmp_path), str(tmp_path / "gone"), None) is None
 
 
 def test_check_prints_counts_only(place, capsys):
