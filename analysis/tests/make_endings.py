@@ -1,8 +1,9 @@
 """Makes test tracks with many kinds of ending, and the bar where each one starts to empty.
 
-    make_endings.py OUT build|unseen|fresh FIRST LAST
+    make_endings.py OUT build|unseen|fresh|grids FIRST LAST
 
-40 in each set. The rules were worked out on build and unseen, and fresh was scored once at the end. All three are used up now:
+40 in each set, and 120 in grids. The rules were worked out on build and unseen, and fresh was scored once at the end. grids was only
+ever used to score the player's grid check, in player/tests/grids.js. All four are used up now:
 add a set with a new seed to test a changed rule.
 Drum and bass, breaks and two-step garage make up most of them. All the sound comes from make_tracks.py.
 
@@ -16,7 +17,7 @@ import numpy as np
 import soundfile as sf
 from make_tracks import SR, track
 
-SEEDS = {"build": 21, "unseen": 22, "fresh": 23}
+SEEDS = {"build": 21, "unseen": 22, "fresh": 23, "grids": 24}
 STYLES = ["dnb", "breaks", "garage", "dnb", "house", "dnb", "breaks", "garage", "techno", "dubstep"]
 KINDS = ["bass first", "kick first", "tops first", "beat first", "music first", "slow fade", "bass fades", "long goodbye", "stops dead", "tease"]
 

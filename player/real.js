@@ -1,7 +1,7 @@
 // Real tracks: rekordbox's grid and the DJ's own hot cues, lined up with the sound as Chrome decodes it.
 // Cues: A is where to start the track, C the drop, D the breakdown, E the second drop. H only ever breaks a tie.
 // Bars count from A, on lines that put C on a beat 1: a hand-set drop is a better guide to the 1 than the export's own count.
-const PITCH={C:0,D:2,E:4,F:5,G:7,A:9,B:11},NUDGE=.1,SLIP=.025,OFF=.1; // most a grid is moved, most it may slide, in seconds; most a cue may miss its beat, in beats
+const PITCH={C:0,D:2,E:4,F:5,G:7,A:9,B:11},NUDGE=.1,REACH=.18,SLIP=.025,DRIFT=.07,OFF=.1; // most a grid is moved, in seconds and in beats; most its parts may stray, in seconds; most it may drift from start to end, and most a cue may miss its beat, in beats
 // Any usual spelling of a key, as a place on the wheel: 8A, 08a, 1m, Am, A min, F#m, Gb
 function wheelOf(key){
   const s=String(key||"").trim().replace("♯","#").replace("♭","b");let m=/^0?(\d{1,2})\s*([ABab])$/.exec(s);if(m&&+m[1]>=1&&+m[1]<=12)return+m[1]+m[2].toUpperCase();
@@ -30,19 +30,21 @@ function rises(e){const n=e.length,f=new Float32Array(n),l=e.map(Math.sqrt);let 
   peak.sort((a,b)=>a-b);const top=peak[Math.floor(peak.length*.75)]||1;return f.map(v=>Math.min(1.5,v/top))}
 // Where a snare is and a kick mostly isn't: 1 to 5 kHz
 const crack=(x,sr)=>band(band(band(x,sr,"high",1000),sr,"high",1000),sr,"low",5000);
-// Which small shift puts these beats on the drums. Two things mark a beat: a kick on all four, or a snare two beats
-// apart, on 2 and 4. Broken beats only have the second, and their off-beat kicks can outnumber the ones on the beat.
-// `clear` is how far the best place near the grid stands out from the rest of the beat, `share` how it compares with the best anywhere.
-function lineUp(kick,snare,sr,beats,T){
+// Which small shift puts these beats on the drums. The first beat given has to be a 1. Three things mark the beat: a kick on all
+// four, a snare two beats apart, or a kick on the 1 with a snare on 2 and 4, or on 3. Broken beats don't have the first, and
+// their off-beat kicks and bass notes can outnumber the hits on the beat. Those seldom look like the last one.
+// It looks up to `reach` seconds either side of `mid`. `clear` is how far the best place there stands out from the rest of the beat,
+// `away` how far the best place outside it does, `hit` how hard the best anywhere hits, and `share` how the first compares with that.
+function lineUp(kick,snare,sr,beats,T,mid=0,reach=Math.min(NUDGE,REACH*T)){
   const step=.001,N=Math.round(T/step),n=[0,0,0,0],fold=f=>{const s=[0,1,2,3].map(()=>new Float64Array(N));n.fill(0);
     beats.forEach((b,j)=>{const at=(b-T/2)*sr/HOP;if(at<1||at+T*sr/HOP+2>=f.length)return;n[j%4]++;const q=s[j%4];for(let k=0;k<N;k++){const p=at+k*step*sr/HOP,i=Math.floor(p);q[k]+=f[i]+(f[i+1]-f[i])*(p-i)}});
     return s.map((q,c)=>q.map((_,k)=>{let v=0;for(let j=-4;j<=4;j++)v+=q[(k+j+N)%N]*(5-Math.abs(j));return v/25/Math.max(1,n[c])}))};
-  const K=fold(kick),S=fold(snare);if(!Math.min(...n))return null;const w=new Float64Array(N);let mean=0,any=0,best=-1;
-  for(let k=0;k<N;k++){w[k]=Math.pow(K[0][k]*K[1][k]*K[2][k]*K[3][k],.25)+Math.max(Math.sqrt(S[0][k]*S[2][k]),Math.sqrt(S[1][k]*S[3][k]));mean+=w[k]/N}
-  for(let k=0;k<N;k++){any=Math.max(any,w[k]);if(Math.abs(k*step-T/2)<=NUDGE&&(best<0||w[k]>w[best]))best=k}
+  const K=fold(kick),S=fold(snare);if(!Math.min(...n))return null;const w=new Float64Array(N);let mean=0,any=0,out=0,best=-1;const near=k=>Math.abs(k*step-T/2-mid)<=reach;
+  for(let k=0;k<N;k++){w[k]=Math.pow(K[0][k]*K[1][k]*K[2][k]*K[3][k],.25)+Math.max(Math.sqrt(S[0][k]*S[2][k]),Math.sqrt(S[1][k]*S[3][k]))+Math.sqrt(K[0][k]*Math.max(Math.sqrt(S[1][k]*S[3][k]),S[2][k]));mean+=w[k]/N}
+  for(let k=0;k<N;k++){any=Math.max(any,w[k]);if(!near(k))out=Math.max(out,w[k]);else if(best<0||w[k]>w[best])best=k}
   // The kick gives the exact time: a clap is several quick bursts, and its loudest can be 30 ms late
-  let at=best,top=0,most=0;for(let k=0;k<N;k++)most=Math.max(most,K[0][k]+K[1][k]+K[2][k]+K[3][k]);for(let k=Math.max(0,best-45);k<=Math.min(N-1,best+45);k++){const v=K[0][k]+K[1][k]+K[2][k]+K[3][k];if(v>top&&Math.abs(k*step-T/2)<=NUDGE){top=v;at=k}}if(top<most*.3)at=best;
-  return{shift:at*step-T/2,clear:w[best]/(mean+1e-9),share:w[best]/(any+1e-9)}}
+  let at=best,top=0,most=0;for(let k=0;k<N;k++)most=Math.max(most,K[0][k]+K[1][k]+K[2][k]+K[3][k]);for(let k=Math.max(0,best-45);k<=Math.min(N-1,best+45);k++){const v=K[0][k]+K[1][k]+K[2][k]+K[3][k];if(v>top&&near(k)){top=v;at=k}}if(top<most*.3)at=best;
+  return{shift:at*step-T/2,clear:w[best]/(mean+1e-9),away:out/(mean+1e-9),hit:any,share:w[best]/(any+1e-9)}}
 const HITLAG=.0028; // how much later the measure above peaks than the kick itself starts, from made-up kicks
 const db=v=>10*Math.log10(v+1e-10),avg=(a,i,j)=>{let s=0,n=0;for(let k=Math.max(0,i);k<Math.min(a.length,j);k++){s+=a[k];n++}return n?s/n:-100};
 // The three bands judge.py reads, as steep as it has them. The two lower ones don't need the full rate, which saves time
@@ -54,15 +56,20 @@ function sense(pcm,sr){const x=new Float32Array(pcm[0].length),R=pcm[1]||pcm[0];
 const listen=(pcm,sr,t)=>judge(sense(pcm,sr),t);
 function judge({sr,end,low,high,all,kick,snare,parts},t){
   const raw=beatsOf(t.grid,end);if(raw.length<64)return{skip:"Too short"};
-  const c=nearest(raw,t.cues.C),a=nearest(raw,t.cues.A),gaps=Array.from(raw.subarray(a+1),(v,i)=>v-raw[a+i]).sort((p,q)=>p-q),T=gaps[gaps.length>>1],use=raw.subarray(a),whole=lineUp(kick,snare,sr,use,T);
+  const c=nearest(raw,t.cues.C),a=nearest(raw,t.cues.A),gaps=Array.from(raw.subarray(a+1),(v,i)=>v-raw[a+i]).sort((p,q)=>p-q),T=gaps[gaps.length>>1],use=raw.subarray(a+(c-a)%4),whole=lineUp(kick,snare,sr,use,T);
   if(!whole||whole.clear<2)return{skip:"No steady drums to line the grid up with"};
-  if(whole.share<.75)return{skip:"The drums don’t fall on the grid that cue C is on"};
-  // Does it hold from start to end? A small steady slide is only the export's rounding, and is taken out.
-  const P=[];for(let i=0;i+32<=use.length;i+=32){const q=lineUp(kick,snare,sr,use.subarray(i,i+32),T);if(q&&q.clear>=2.5&&q.share>=.75)P.push([use[i+16],q.shift])}
+  // Eight bars at a time. In some, an off-beat bass line stands out more than the drums, so the three clearest decide where the beat is.
+  // A part with next to no drums has no say. Neither half may point clearly elsewhere: that's a grid that jumps partway
+  const at=[];for(let i=0;i+32<=use.length;i+=32)at.push(i);const part=(i,...near)=>lineUp(kick,snare,sr,use.subarray(i,i+32),T,...near),eights=at.map(i=>part(i)).filter(Boolean),loud=Math.max(...eights.map(q=>q.hit)),heard=eights.filter(q=>q.hit>=loud*.2),half=heard.length>>1;
+  const best=(k,Q)=>Q.map(q=>q[k]).sort((p,q)=>q-p).slice(0,3).reduce((p,q)=>p+q,0),onIt=(Q,least)=>best("clear",Q)>=best("away",Q)*least;
+  if(!onIt(heard,1)||!onIt(heard.slice(0,half),.4)||!onIt(heard.slice(half),.4))return{skip:"The drums don’t fall on the grid that cue C is on"};
+  // Does it hold from start to end? Each part looks close to where the whole track lines up, so it can't jump to an off-beat.
+  // A small steady slide is only the export's rounding, and is taken out. Too few parts on the beat, or all of them bunched together, isn't holding.
+  const P=[];for(const i of at){const q=part(i,whole.shift,.12*T);if(q&&(q.clear>=8||q.clear>=2.5&&q.share>=.5))P.push([use[i+16],q.shift])}
   if(P.length<3)return{skip:"No steady drums to line the grid up with"};
-  const mid=v=>{const s=[...v].sort((p,q)=>p-q);return s[s.length>>1]},g=[];for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++)if(P[j][0]-P[i][0]>60)g.push((P[j][1]-P[i][1])/(P[j][0]-P[i][0]));
-  const slope=g.length?Math.max(-1e-4,Math.min(1e-4,mid(g))):0,base=mid(P.map(([s,v])=>v-slope*s)),miss=P.map(([s,v])=>Math.abs(v-slope*s-base)).sort((p,q)=>p-q),worst=miss[Math.floor((miss.length-1)*.9)];
-  if(worst>SLIP)return{skip:"The grid slides off the beat"};
+  const mid=v=>{const s=[...v].sort((p,q)=>p-q);return s[s.length>>1]},g=[];for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++)if(P[j][0]-P[i][0]>20)g.push((P[j][1]-P[i][1])/(P[j][0]-P[i][0]));
+  const long=use[use.length-1]-use[0],slope=g.length?mid(g):0,base=mid(P.map(([s,v])=>v-slope*s)),miss=P.map(([s,v])=>Math.abs(v-slope*s-base)).sort((p,q)=>p-q),worst=miss[Math.floor((miss.length-1)*.9)];
+  if(worst>SLIP||Math.abs(slope)*long>DRIFT*T||P.length<at.length*.27||P[P.length-1][0]-P[0][0]<long/2)return{skip:"The grid slides off the beat"};
   const beats=raw.map(b=>b+base+slope*b-HITLAG),lead=Math.floor((c-a)/4),zero=c-lead*4,bar=q=>q===undefined?null:(nearest(raw,q)-zero)/4;
   const n=Math.floor((beats.length-zero+.1)/4),lo=[],hi=[],tot=[],mean=(e,i)=>{const p=Math.max(0,Math.round(beats[zero+i*4]*sr/HOP)),z=Math.min(e.length,Math.round(beats[zero+i*4+4]*sr/HOP));let s=0;for(let k=p;k<z;k++)s+=e[k];return db(s/Math.max(1,z-p))};
   for(let i=0;i<n;i++){lo.push(mean(low,i));hi.push(mean(high,i));tot.push(mean(all,i))}

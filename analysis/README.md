@@ -89,7 +89,20 @@ Made-up tracks only. `unseen` was scored once, and two of its misses came out su
 | Misses marked unsure | 1 of 1 | 3 of 5 | 5 of 5 | 4 of 4 |
 | Right but marked unsure | 14 | 9 | 8 | 9 |
 
-`node player/tests/endings.js` scores the player's version from the sound files. On `fresh` it was right on 36 of the 37 tracks it could use, and its one miss was marked unsure. It left out three because it couldn't hold the grid to their drums.
+`node player/tests/endings.js` scores the player's version from the sound files. On `fresh` it was right on 39 of 40 tracks, and its one miss was marked unsure.
+
+`node player/tests/grids.js` scores the player's grid check: each track is tried with its right grid and with wrong ones. `grids` is 120 tracks made after the rule was fixed, and scored once. The loose beats are the 53 tracks with a drop from `broken-build` and `broken-unseen` in `make_tracks.py`. The grid check wasn't tuned on them.
+
+| | `grids` | Loose beats |
+|---|---|---|
+| Right grid, left out | 2 of 120 | 20 of 53 |
+| Moved a quarter of a beat, used | 0 of 240 | 10 of 106 |
+| Moved half a beat, used | 1 of 240 | 8 of 106 |
+| Drifts a tenth of a beat over the track, used | 0 of 240 | 0 of 106 |
+| Drifts 0.3 of a beat, used | 3 of 240 | 2 of 106 |
+| Jumps a quarter of a beat halfway, used | 25 of 240 | 22 of 106 |
+
+Five of the 22 left out had under 24 bars after the drop, which has nothing to do with the grid. So loose, played-sounding drums are still where it goes wrong most.
 
 It can't hear everything:
 
