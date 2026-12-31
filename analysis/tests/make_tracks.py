@@ -7,6 +7,8 @@ and leave the other unseen until the end.
     tempo-build, tempo-unseen   20 each: 12 fast with sparse or half-time drums, 8 slow that mustn't be doubled
     drops-build, drops-unseen   30 each: bass through the build, quieter first drop, short gap, false drop, no drop
     broken-build, broken-unseen 30 each: loose broken beats at 160 to 180, shuffled two-step, breaks, and slow ones with quick hats
+
+A drop is where the count of bars puts it. When the build ends on that line and the full sound only comes later, the line is the drop.
 """
 import json
 import sys
@@ -188,6 +190,17 @@ def broken(r, i):
     return f"{kind}, {case}", round(bpm) if r.random() < 0.8 else round(bpm, 2), swing, plan, loose_beat(r, kind), loose_beat(r, kind)
 
 
+def right_drops(sections):
+    """Where each drop belongs. A fake or held-back drop counts from its own line, and the full sound after it isn't another drop."""
+    out, held = [], False
+    for s in sections:
+        line = s["name"] in ("fake", "false")
+        if line or s["name"] == "drop" and not held:
+            out.append(s["time"])
+        held = line
+    return out
+
+
 def track(r, style, hard=None, plan=None):
     """The sound, and the right answers. A plan, if given, is used instead of making one up."""
     (lo, hi), pattern = STYLES.get(style, ((0, 0), "four"))
@@ -355,7 +368,7 @@ def track(r, style, hard=None, plan=None):
     return x.astype(np.float32), dict(
         style=case, bpm=float(bpm), drift=float(drift), key=NAMES[tonic] + (" minor" if minor else " major"), tonic=tonic, minor=minor,
         lead=str(pre), start=float(beat[0]["time"]) if beat else None, beats=[round(float(v), 5) for v in bt[: bars * 4]],
-        drops=[s["time"] for s in truth if s["name"] == "drop"], sections=truth)
+        drops=right_drops(truth), sections=truth)
 
 
 SETS = {"1": (1, None), "2": (2, None), "tempo-build": (11, "tempo"), "tempo-unseen": (12, "tempo"), "drops-build": (13, "drops"), "drops-unseen": (14, "drops"),
