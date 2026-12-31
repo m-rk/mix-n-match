@@ -16,7 +16,7 @@ async function pickList(n){
   if(done())return;loading=null;const left=all.filter(t=>t.skip);
   REAL={name:got.name.replace(/</g,"‹").replace(/>/g,"›"),tracks:ok,left,gone:got.gone,listed:all.length+got.gone};document.body.classList.add("real");P.pause();waiting=null;
   draft={genre:genresOf(ok),keys:"close",kinds:["swap","filter","cut","blend"],pace:"normal",tracks:ALL};tell();show("settings");$("#sheett").focus()}
-const lost=()=>{$("#sheet").innerHTML=`<div class="shead"><h1 id="sheett" tabindex="-1">The helper has stopped</h1></div><p>Start mix-n-match again, and use the new page it opens.</p>`;$("#sheet").hidden=false;document.body.classList.add("over");page="lost"};
+const lost=()=>{$("#sheet").innerHTML=`<div class="shead"><h1 id="sheett" tabindex="-1">The helper has stopped</h1></div><p>Start mix n match again, and use the new page it opens.</p>`;$("#sheet").hidden=false;document.body.classList.add("over");page="lost"};
 // Why tracks were left out, most common first
 const reasons=()=>{const c={};for(const t of REAL.left)c[t.skip]=(c[t.skip]||0)+1;if(REAL.gone)c["Not in the export"]=REAL.gone;return Object.entries(c).sort((a,b)=>b[1]-a[1])};
 const source=()=>{const m=Math.max(0,...REAL.tracks.map(t=>Math.abs(t.shift*1000)));return`<p class="note">BPM and grid: rekordbox’s, each grid moved onto the drums (by ${Math.round(m)} ms at most). Start and drop: your cues A and C. Ways out: worked out from D, E and where the sound thins out.</p>`};

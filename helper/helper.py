@@ -246,7 +246,7 @@ def serve(library, page, numbers=None, port=0):
 
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
-    a = argparse.ArgumentParser(description="Play your rekordbox playlists in mix-n-match, on this computer only.")
+    a = argparse.ArgumentParser(description="Play your rekordbox playlists in mix n match, on this computer only.")
     a.add_argument("--export", help="rekordbox's XML export. Without this, the newest one in your home folder")
     a.add_argument("--page", default=os.path.join(here, "..", "player", "mix-n-match.html"))
     a.add_argument("--numbers", help="where to keep the last set's numbers: counts and times, no names")

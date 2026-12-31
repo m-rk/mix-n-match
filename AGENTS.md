@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-mix-n-match automixes a rekordbox library, teaches transitions by showing them live, and suggests fixes to each track.
+mix n match automixes a rekordbox library, teaches transitions by showing them live, and suggests fixes to each track.
 
 ## This repo is public
 

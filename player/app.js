@@ -98,7 +98,7 @@ async function poke(){
     if(waiting!==null&&canPlay(waiting)){const m=waiting;waiting=null;P.play(m)}}
   busy=false;
 }
-function broken(t){P.pause();const m=waiting;waiting=null;if(m!==null)P.m=m;$("#sheet").innerHTML=`<div class="shead"><h1 id="sheett" tabindex="-1">${esc(t.name)} can’t be read any more</h1></div><p>Its file may have moved, or the helper has stopped. If its window is closed, start mix-n-match again. If not, pick the playlist again.</p><p><button class="btn go" data-open-lists>Pick a playlist</button></p>`;delete HEARD[t.k];$("#sheet").hidden=false;page="lost";document.body.classList.add("over");$("#sheett").focus()}
+function broken(t){P.pause();const m=waiting;waiting=null;if(m!==null)P.m=m;$("#sheet").innerHTML=`<div class="shead"><h1 id="sheett" tabindex="-1">${esc(t.name)} can’t be read any more</h1></div><p>Its file may have moved, or the helper has stopped. If its window is closed, start mix n match again. If not, pick the playlist again.</p><p><button class="btn go" data-open-lists>Pick a playlist</button></p>`;delete HEARD[t.k];$("#sheet").hidden=false;page="lost";document.body.classList.add("over");$("#sheett").focus()}
 const fresh=()=>{P.fresh();COUNT.waits=COUNT.failed=0}; // count the lost time and waits from here
 function playAt(m){if(m<=M0+.01){P.pause();fresh()}P.m=m;if(canPlay(m)){waiting=null;P.play(m)}else{if(P.run)P.pause();P.m=waiting=m}poke()}
 // While it plays: get the next tracks made, and if one isn't ready in time, wait for it rather than play a hole

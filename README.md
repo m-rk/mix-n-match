@@ -1,53 +1,71 @@
-# mix-n-match
+<div align="center">
 
-Automixes tracks from a rekordbox library and shows each transition as it happens, so you can learn it. For every track it plays, it suggests fixes: BPM, grid, key, cue points for the start and the drop, genre and playlists.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/mark-on-dark.svg">
+  <img src="assets/mark-on-light.svg" alt="" width="112">
+</picture>
 
-## Try it
+# mix n match
 
-`player/` plans a set from a few settings and plays it, counting down each move and saying why. Opened as a file, it uses made-up tracks, with music the page makes itself.
+**mix n match gives you mixing skills and refines your library.**
+
+It plans a set, plays it, and shows you every move on the decks before it happens, with the reason why.
+
+<p><img src="docs/pictures/mid-mix.png" alt="Two decks in the middle of a bass swap, with both tracks' waveforms, the mixer and the move being made" width="100%"></p>
+
+</div>
+
+- **Watch real transitions.** Every fader, EQ and filter move is drawn on the decks and the mixer as you hear it.
+- **Use your own music.** Pick a rekordbox playlist and it plans the set from your grids, keys and hot cues.
+- **Keep it to yourself.** It runs on your computer and sends nothing anywhere. It never changes your music or your rekordbox library.
+
+## Try it now
+
+You need Chrome and Python 3.10 or later. Get the code with the green **Code** button above, open a terminal in its folder, and run:
 
 ```
 python3 player/build.py
 ```
 
-Then open `player/mix-n-match.html` in Chrome. It works without an internet connection and sends nothing anywhere.
+Then open `player/mix-n-match.html` in Chrome and press Play. It starts with made-up tracks, so you don't need any music.
 
-"To check" shows how fixes will look. They're examples: accepting one changes nothing outside the page.
+### Play your own playlists
 
-## Track analysis
+1. In rekordbox, choose **File**, then **Export Collection in xml format**, and save it in your home folder.
+2. Run `python3 helper/helper.py`. It opens in Chrome.
+3. Pick a playlist. It listens to each track once, plans a set and plays it.
 
-`analysis/` works out a track's BPM, grid, drops and start, with how sure it is of each, and where a track starts to empty. The player only uses that last part, from its own copy of the rule. See `analysis/README.md`.
+Your tracks need a beat grid, a key, and two hot cues: A where you'd start the track, and C on the drop. [What it needs and what it reads](docs/details.md#your-own-playlists) has the rest.
 
-## Play your own playlists
+## Know what's coming, and why
 
-In rekordbox, choose File, then Export Collection in xml format, and save it in your home folder. Then:
+<p><img src="docs/pictures/next-move.png" alt="Drop in 2 bars: pull fader 2 all the way down, because the new track drops there and should be alone" width="100%"></p>
 
-```
-python3 player/build.py
-python3 helper/helper.py
-```
+It counts down to each move, says exactly what to do, and explains the choice. Missed it? Watch the move again. With the made-up tracks, you can slow it to half speed too.
 
-It opens in Chrome. Pick a playlist, and it listens to each track once, then plans a set and plays it. Press Ctrl-C to stop. It needs Python 3.10 or later, and nothing else.
+## Practise the mixes you want
 
-- **What it reads:** the export and the music files it names. It changes neither, and never opens rekordbox's database.
-- **What it needs from a track:** a beat grid, a key, and hot cues A (where to start) and C (the drop). D (the breakdown) and E (the second drop) help it choose where to leave. Without those, it goes by where the sound thins out. Tracks it can't use are listed with the reason.
-- **BPM and grid:** rekordbox's. Each grid is moved by up to a tenth of a second, and never by more than a fifth of a beat, so it sits on the kicks and snares in the sound. The clearest parts of the track decide, so an off-beat bass line doesn't count against it. If the drums sit somewhere else, or the grid drifts off them, the track is left out.
-- **Tempo:** a track is sped up or slowed by up to 4%, and its pitch moves with it.
-- **Files:** MP3, M4A and WAV. Streaming tracks are left out.
-- **Privacy:** the helper answers only this computer, at an address made up afresh each time, and hands over only files in the export. The page can only talk to the helper. Nothing is sent anywhere.
+<p><img src="docs/pictures/plan-a-set.png" alt="Settings for genre, how far the key can move, which transitions to use and how quickly it moves on" width="100%"></p>
 
-`python3 helper/helper.py --check` prints how many tracks and playlists can be played, without any names.
+Choose the genres, how far the key can move, and the pace. Turn off any transitions you don't want: bass swaps, filter fades or quick cuts. It plans the set to fit.
 
-## Tests
+## See what could be tidied
 
-```
-bin/check
-```
+<p><img src="docs/pictures/to-check.png" alt="A list of made-up tracks with suggested fixes to accept or skip" width="100%"></p>
 
-It runs every test, builds the page and stops at the first failure. It needs Node and Python 3, uses no network and installs nothing. When there are Python tests, they need numpy, soundfile and pytest: set `MNM_PYTHON` to a Python that has them.
+**To check** shows how it will suggest fixes to a track's BPM, grid, key, cues, genre and playlists. You decide on each one.
 
-`screens.js`, `sound.js`, `to-check.js`, `playlist.js` and `whole-set.js` in `player/tests/` drive a real browser, so `bin/check` leaves them out. They need [Playwright](https://playwright.dev). For example: `node player/tests/screens.js chromium player/mix-n-match.html`. The last two play a playlist through the helper: `made-up-library.js` makes a library for them, and needs ffmpeg. `endings.js` scores the player on tracks from `analysis/tests/make_endings.py`, without a browser. So does `grids.js`: it tries each track with its right grid and with wrong ones, and counts which the player takes.
+## What it can't do yet
 
-## Licence
+- **The fixes are only examples.** They're on the made-up tracks, and accepting one changes nothing outside the page.
+- **It needs your cues.** It doesn't find the start or the drop for you yet, so a track without hot cues A and C is left out.
+- **It can't play everything.** Streaming tracks are left out, and so are tracks whose grid drifts off the drums. It tells you which, and why.
+- **It plays MP3, M4A and WAV,** in Chrome only.
+- **It shows you, but doesn't listen to you.** It can't yet follow what you do on your own decks.
 
-MIT. See `LICENSE`. The two fonts in `player/fonts/` are under the SIL Open Font License, with their licences beside them.
+## More
+
+- [How it works with your music, and how to run the tests](docs/details.md)
+- [The track analysis](analysis/README.md), which works out BPM, grid, drops and start. The player doesn't use those yet.
+
+MIT licence. See [LICENSE](LICENSE). The two fonts in `player/fonts/` are under the SIL Open Font License, with their licences beside them.
