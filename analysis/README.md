@@ -96,14 +96,16 @@ Made-up tracks only. `unseen` was scored once, and two of its misses came out su
 
 | | `grids` | Loose beats |
 |---|---|---|
-| Right grid, left out | 2 of 120 | 20 of 53 |
-| Moved a quarter of a beat, used | 0 of 240 | 10 of 106 |
-| Moved half a beat, used | 1 of 240 | 8 of 106 |
+| Right grid, left out | 2 of 120 | 3 of 53 |
+| Moved a quarter of a beat, used | 0 of 240 | 0 of 106 |
+| Moved half a beat, used | 1 of 240 | 0 of 106 |
 | Drifts a tenth of a beat over the track, used | 0 of 240 | 0 of 106 |
-| Drifts 0.3 of a beat, used | 3 of 240 | 2 of 106 |
-| Jumps a quarter of a beat halfway, used | 25 of 240 | 22 of 106 |
+| Drifts 0.3 of a beat, used | 3 of 240 | 0 of 106 |
+| Jumps a quarter of a beat halfway, used | 25 of 240 | 16 of 106 |
 
-Five of the 22 left out had under 24 bars after the drop, which has nothing to do with the grid. So loose, played-sounding drums are still where it goes wrong most.
+One of the two left out of `grids` had under 24 bars after the drop, which has nothing to do with the grid. The figures first given here for loose beats were far worse, because the made-up tracks were at fault: their drums stopped after the first bar of each section.
+
+Real music is harder than either set. A bass note just behind the kick, or a sound file that starts well off its grid in a fast track, can still get a right grid left out.
 
 It can't hear everything:
 
