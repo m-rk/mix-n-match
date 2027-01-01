@@ -147,14 +147,18 @@ function waysOut(o,bars,pace){
 const TAPS=16,FINE=512;let SINC=null;
 function sinc(){if(SINC)return SINC;SINC=new Float32Array((FINE+1)*TAPS);for(let p=0;p<=FINE;p++){let s=0;for(let k=0;k<TAPS;k++){const x=k-TAPS/2+1-p/FINE,y=x*.95,w=.5+.5*Math.cos(Math.PI*x/(TAPS/2)),v=Math.abs(x)>=TAPS/2?0:(y?Math.sin(Math.PI*y)/(Math.PI*y):1)*w;SINC[p*TAPS+k]=v;s+=v}for(let k=0;k<TAPS;k++)SINC[p*TAPS+k]/=s}return SINC}
 const secAt=(t,bar)=>{const p=t.zero+bar*4,i=Math.max(0,Math.min(t.beats.length-2,Math.floor(p)));return t.beats[i]+(t.beats[i+1]-t.beats[i])*(p-i)}; // a place in the file, for a bar of the track
-function warp(pcm,sr,t){
-  const z=secs(t.from),len=Math.ceil((secs(t.to)-z+.05)*SR),out=[new Float32Array(len),new Float32Array(len)],S=sinc(),STEP=512; // the place in the file, worked out every 12 ms and drawn straight between
-  const L=pcm[0],R=pcm[1]||pcm[0],n=L.length,[l,r]=out,src=i=>secAt(t,barAt(z+i/SR)-t.at)*sr;let a=src(0);
-  for(let i=0;i<len;i+=STEP){const b=src(i+STEP),d=(b-a)/STEP,e=Math.min(len,i+STEP);
+// It comes out a piece at a time, about two seconds long
+const STEP=512,BIT=172*STEP; // the place in the file is worked out every 12 ms, and drawn straight between
+function*warped(pcm,sr,t){
+  const z=secs(t.from),len=Math.ceil((secs(t.to)-z+.05)*SR),S=sinc(),L=pcm[0],R=pcm[1]||pcm[0],n=L.length,src=i=>secAt(t,barAt(z+i/SR)-t.at)*sr;let a=src(0);
+  for(let at=0;at<len;at+=BIT){const size=Math.min(BIT,len-at),l=new Float32Array(size),r=new Float32Array(size);
+   for(let i=0;i<size;i+=STEP){const b=src(at+i+STEP),d=(b-a)/STEP,e=Math.min(size,i+STEP);
     for(let j=i,p=a;j<e;j++,p+=d){const q=Math.floor(p),f=Math.round((p-q)*FINE)*TAPS,s=q-TAPS/2+1;if(s<0||s+TAPS>n)continue;let u=0,v=0;for(let k=0;k<TAPS;k++){const w=S[f+k];u+=L[s+k]*w;v+=R[s+k]*w}l[j]=u;r[j]=v}a=b}
-  const fade=Math.min(len,Math.round(.004*SR));for(let i=0;i<fade;i++){l[i]*=i/fade;r[i]*=i/fade}return out}
+   if(!at){const fade=Math.min(len,Math.round(.004*SR));for(let i=0;i<fade;i++){l[i]*=i/fade;r[i]*=i/fade}}yield{at,len,x:[l,r]}}}
+function warp(pcm,sr,t){let out=null;for(const{at,len,x}of warped(pcm,sr,t)){out=out||[new Float32Array(len),new Float32Array(len)];out[0].set(x[0],at);out[1].set(x[1],at)}return out}
 // One piece of work for the background: listen to a track, and say what we'd change if it's been analysed (`only` that, if it can't be mixed anyway),
-// get one ready for picking its drop, fit it to the set, or make a made-up one. A picked drop isn't a cue, so what we'd change goes by the track's own cues
-async function job(q,rest){if(q.listen){const t=q.listen,S=sense(q.pcm,q.sr),r=q.only?{}:judge(S,t),m=t.heard?.more,own=t.row?{...t,cues:t.row.cues}:t;return m?{...r,fixes:suggest(own,m,S),places:dropPlaces(own,m)}:r}
-  if(q.look){const x=q.pcm||await alone(q.t);return{x,w:look(x,q.sr,q.look)}}const x=q.pcm?warp(q.pcm,q.sr,q.t):await render(q.t,q.slow,rest);return{x,p:peaks(x,q.t,q.slow)}}
+// get one ready for picking its drop, or fit one to the set, real or made up, and give() its sound a piece at a time. A picked drop isn't a cue, so what we'd change goes by the track's own cues
+async function job(q,rest,give){if(q.listen){const t=q.listen,S=sense(q.pcm,q.sr),r=q.only?{}:judge(S,t),m=t.heard?.more,own=t.row?{...t,cues:t.row.cues}:t;return m?{...r,fixes:suggest(own,m,S),places:dropPlaces(own,m)}:r}
+  if(q.look){const x=q.pcm||await alone(q.t);return{x,w:look(x,q.sr,q.look)}}
+  const p=peaks(q.t,q.slow),cut=function*(x){for(let at=0;at<x[0].length;at+=BIT)yield{at,len:x[0].length,x:x.map(c=>c.slice(at,at+BIT))}};for(const s of q.pcm?warped(q.pcm,q.sr,q.t):cut(await render(q.t,q.slow,rest))){p.add(s.x[0]);give(s);await rest()}return{p:p.done()}}
 if(typeof module!=="undefined")module.exports={crack,rises,band,power,wheelOf,beatsOf,nearest,fromExport,lineUp,sense,confirms,judge,listen,waysOut,suits,warp,secAt};

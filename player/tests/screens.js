@@ -5,7 +5,7 @@ let fails=0;const ok=(n,v,x="")=>{if(!v)fails++;console.log(v?"ok  ":"FAIL",n,x)
 const plays=()=>p.waitForFunction("!!P.run&&P.now()>P.run.m+.1",null,{timeout:120000});
 const t0=Date.now();await p.goto("file://"+path.resolve(file));await p.click("#play");await plays();ok("plays after pressing Play straight away",true,((Date.now()-t0)/1000).toFixed(1)+" s");
 await p.evaluate(()=>{window.gapsSeen=[];let l=performance.now();setInterval(()=>{const n=performance.now();if(n-l>150)gapsSeen.push(Math.round(n-l));l=n},20)});
-await p.waitForFunction("SET.slice(0,3).every(t=>P.has(1,t.i))",null,{timeout:120000});ok("next tracks made while playing",(await st()).run,"longest page stall "+await p.evaluate(()=>Math.max(0,...gapsSeen))+" ms");
+await p.waitForFunction("SET.slice(0,3).every(t=>P.has(1,t.i))",null,{timeout:120000});ok("both tracks' waves are drawn",await p.evaluate(()=>[0,1].every(i=>$("#wv"+i).innerHTML.length>5000)));ok("next tracks made while playing",(await st()).run,"longest page stall "+await p.evaluate(()=>Math.max(0,...gapsSeen))+" ms");
 await p.keyboard.press("Space");ok("pause",!(await st()).run);await shot("coach");
 await p.click(".tops [data-open=settings]");await shot("settings");ok("settings open, Coach keys off",await p.evaluate(()=>page==="settings"));await p.keyboard.press("Space");
 await p.click('[data-k=genre][data-v=Techno]');await p.click('[data-k=genre][data-v=House]');await p.click('[data-k=kinds][data-v=cut]');await p.click('[data-k=pace][data-v=quick]');await p.click('[data-k=tracks][data-v="8"]');await p.click('[data-k=keys][data-v=any]');await shot("settings-techno");

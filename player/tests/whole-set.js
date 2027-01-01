@@ -1,6 +1,6 @@
 // Plays a whole set from a playlist, untouched, and reports time lost: node player/tests/whole-set.js ADDRESS
 const pw=require("playwright");(async()=>{
-  const b=await pw.chromium.launch({args:["--autoplay-policy=no-user-gesture-required"]}),p=await b.newPage({viewport:{width:1440,height:900}}),bad=[];p.on("pageerror",e=>bad.push(String(e)));p.on("requestfailed",r=>bad.push("failed request"));
+  const b=await pw.chromium.launch({args:["--autoplay-policy=no-user-gesture-required"]}),p=await b.newPage({viewport:{width:1440,height:900}}),bad=[];p.on("pageerror",e=>bad.push(String(e)));p.on("requestfailed",r=>{if(!/\/hear\//.test(r.url()))bad.push("failed request")}); // the beat finder is called off when music plays
   await p.goto(process.argv[2]);await p.click('[data-list="0"]');await p.waitForSelector("#use",{timeout:180000});await p.click("#use");await p.waitForFunction(()=>ready,null,{timeout:60000});
   const w=await p.evaluate(()=>{window.S=[];let last=-1;setInterval(()=>{if(!P.run)return;const m=P.now(),on=SET.filter(t=>m>=t.from+.05&&m<t.to-.05);S.push([m,on.every(t=>P.run&&P.run.src[t.i])?0:1,m<last-.02?1:0,performance.memory?performance.memory.usedJSHeapSize/1e6:0]);last=m},100);window.t0=performance.now();toggle();return{n:SET.length,secs:secs(M1),kinds:MIXES.map(m=>m.kind)}});console.log(JSON.stringify(w));
   await p.waitForFunction(()=>P.m>=M1-.01&&!P.run,null,{timeout:(w.secs+400)*1000,polling:500});

@@ -113,6 +113,17 @@ def test_keeps_numbers_only(run):
     assert send([1], Origin=me) == 400 and send("x" * 5000, Origin=me) == 404
 
 
+def test_keeps_how_the_last_set_played(run):
+    s, root, ask, tmp, _ = run
+    send = lambda v: ask(root + "/numbers", "POST", json.dumps(v), Origin=f"http://127.0.0.1:{s.server_port}")[0]
+    kept = lambda: json.loads((tmp / "numbers.json").read_text())
+    assert send(dict(usable=3, played_s=61, late=2, half=True)) == 200 and kept() == dict(usable=3, played_s=61, late=2)
+    assert send(dict(usable=5)) == 200 and kept() == dict(usable=5, played_s=61, late=2)  # another playlist was opened
+    assert send(dict(usable=5, played_s=30)) == 200 and kept() == dict(usable=5, played_s=30)  # and another set played
+    (tmp / "numbers.json").write_text("not json")
+    assert send(dict(usable=1)) == 200 and kept() == dict(usable=1)
+
+
 def test_changes_nothing(run):
     s, root, ask, tmp, files = run
     look = lambda: {p: (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns) for p in sorted(tmp.rglob("*")) if p.is_file()}

@@ -22,7 +22,7 @@ button:focus-visible,.flag:focus-visible{outline:2px solid var(--ok);outline-off
 body:not(.ready) #keys{opacity:.35;pointer-events:none}.thin,.duo{display:none}
 svg{display:block}svg text{font-family:"Instrument Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;fill:var(--tx);font-size:12px;user-select:none;-webkit-user-select:none}
 #score{position:relative}.win{position:absolute;top:0;right:0;overflow:hidden}#roll{position:relative;will-change:transform}#roll>svg{position:absolute}#past{position:absolute;inset:0;overflow:hidden;pointer-events:none;will-change:transform}#pastin{will-change:transform}
-.dot,#head{position:absolute;left:0;pointer-events:none;will-change:transform}.dot{top:-6px;margin-left:-6px;width:12px;height:12px;border-radius:50%;border:1.5px solid var(--bg)}.b1{background:var(--d1)}.b2{background:var(--d2)}#head{width:2.5px;background:var(--now)}
+.dot,#head,#line{position:absolute;left:0;pointer-events:none}#head{top:0;will-change:transform}.dot{top:-6px;margin-left:-6px;width:12px;height:12px;border-radius:50%;border:1.5px solid var(--bg)}.b1{background:var(--d1)}.b2{background:var(--d2)}#line{width:2.5px;background:var(--now)}
 .g1,.g2{opacity:.17}.g1,.l1{fill:var(--d1)}.g2,.l2{fill:var(--d2)}.h1{fill:var(--d1l)}.h2{fill:var(--d2l)}.now{fill:var(--now)}
 .p1{fill:var(--d1);opacity:.26}.p2{fill:var(--d2);opacity:.26}.zone{fill:none}.zone.on{fill:#ffffff12}
 .tk{stroke:var(--dim);fill:none}.tb{stroke:var(--line);fill:none}.phr{stroke:var(--soft);fill:none;stroke-dasharray:2 4}

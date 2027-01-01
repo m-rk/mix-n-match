@@ -40,7 +40,9 @@ RULES = "; ".join([  # what the page may do. It can only talk to this helper, so
     "img-src data:", "connect-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"])
 # The end-of-set numbers the page may hand back. Numbers only, by these names, so nothing about a track can be in them
 NUMBERS = ("listed", "usable", "left_out", "gone", "missing", "streaming", "no_grid", "no_key", "no_cues", "cue_off", "no_drums", "drums_off", "slides", "jumps", "other", "unsure", "confirmed", "shift_ms_middle", "shift_ms_most",
-           "tracks", "mixes", "set_s", "lost_ms", "skipped_ms", "waits", "failed")
+           "waits", "failed")
+# The same for how the last set played. These stay until another one plays
+PLAYED = ("tracks", "mixes", "set_s", "played_s", "lost_ms", "skipped_ms", "frames", "late", "late_two", "late_most_ms", "slow", "slow_most_ms", "sound_mb", "page_mb")
 # What can be decided about a track. The values are numbers and true or false only, so nothing about a track can be in them
 DECIDE = ("bpm", "grid", "start", "cue", "genre", "drop")
 LONGEST = 2 * 44100 * 60 * 20  # bytes of sound the page may send for one track: 20 minutes
@@ -419,6 +421,15 @@ class Helper(BaseHTTPRequestHandler):
         except (OSError, TimeoutError):  # the page closed, or the file went away
             self.close_connection = True
 
+    def _played(self):
+        """How the last set played, from the numbers kept before."""
+        try:
+            with open(self.server.numbers) as f:
+                v = json.load(f)
+            return {k: v[k] for k in PLAYED if k in v}
+        except (OSError, ValueError, TypeError):
+            return {}
+
     def _decide(self, k, size):
         """Keep what was decided about track k: {"kind": ..., "value": {...} or null}."""
         try:
@@ -442,10 +453,12 @@ class Helper(BaseHTTPRequestHandler):
             return self._no()
         try:
             v = json.loads(self.rfile.read(size))
-            got = {k: round(float(v[k]), 1) for k in NUMBERS if type(v.get(k)) in (int, float) and math.isfinite(v[k])}
+            got = {k: round(float(v[k]), 1) for k in NUMBERS + PLAYED if type(v.get(k)) in (int, float) and math.isfinite(v[k])}
         except (ValueError, AttributeError):
             return self._no(400)
         if self.server.numbers and got:
+            if "played_s" not in got:
+                got = {**self._played(), **got}
             with open(self.server.numbers, "w") as f:
                 json.dump(got, f, indent=1)
         self._json(True)

@@ -87,8 +87,8 @@ async function render(t,slow,rest=()=>null){
   const g=.9/peak;for(let c=0;c<2;c++)for(let i=0;i<len;i++)d[c][i]*=g;
   return d;
 }
-// What the waveform draws: loudest low and high sound in each sixteenth, taken from the audio itself.
-function peaks(d,t,slow=1){
-  const n=Math.floor((t.to-t.from)*16),lo=new Float32Array(n),hi=new Float32Array(n),L=d[0],z=secs(t.from);let a=0,b=0;const c=1-Math.exp(-2*Math.PI*190/SR);
-  for(let k=0;k<n;k++){const s=Math.round((secs(t.from+k/16)-z)*slow*SR),e=Math.round((secs(t.from+(k+1)/16)-z)*slow*SR);let p=0,q=0;for(let i=s;i<e;i++){a+=c*(L[i]-a);b+=c*(a-b);const u=Math.abs(b),v=Math.abs(L[i]-b);if(u>p)p=u;if(v>q)q=v}lo[k]=p;hi[k]=q}
-  const ml=Math.max(...lo),mh=Math.max(...hi);return{lo:lo.map(v=>v/ml),hi:hi.map(v=>v/mh)}}
+// What the waveform draws: loudest low and high sound in each sixteenth, taken from the audio itself, a piece at a time.
+function peaks(t,slow=1){
+  const n=Math.floor((t.to-t.from)*16),lo=new Float32Array(n),hi=new Float32Array(n),z=secs(t.from),c=1-Math.exp(-2*Math.PI*190/SR),end=k=>Math.round((secs(t.from+(k+1)/16)-z)*slow*SR);let a=0,b=0,k=0,i=0,e=end(0),p=0,q=0;
+  return{add(L){for(let j=0;j<L.length&&k<n;j++,i++){while(i>=e&&k<n){lo[k]=p;hi[k]=q;p=q=0;k++;e=end(k)}if(k>=n)break;a+=c*(L[j]-a);b+=c*(a-b);const u=Math.abs(b),v=Math.abs(L[j]-b);if(u>p)p=u;if(v>q)q=v}},
+    done(){if(k<n){lo[k]=p;hi[k]=q}const ml=Math.max(...lo),mh=Math.max(...hi);return{lo:lo.map(v=>v/ml),hi:hi.map(v=>v/mh)}}}}
