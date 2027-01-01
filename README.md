@@ -35,7 +35,7 @@ Then open `player/mix-n-match.html` in Chrome and press Play. It starts with mad
 2. Run `python3 helper/helper.py`. It opens in Chrome.
 3. Pick a playlist. It listens to each track once, plans a set and plays it.
 
-Your tracks need a beat grid, a key, and two hot cues: A where you'd start the track, and C on the drop. [What it needs and what it reads](docs/details.md#your-own-playlists) has the rest.
+Your tracks need a beat grid, a key, and two hot cues: A where you'd start the track, and C on the drop. With the beat finder, you can pick the drop here if there's no C. [What it needs and what it reads](docs/details.md#your-own-playlists) has the rest.
 
 ## Know what's coming, and why
 
@@ -58,7 +58,7 @@ Choose the genres, how far the key can move, and the pace. Turn off any transiti
 ## What it can't do yet
 
 - **Fixes stay in mix n match.** It remembers what you accept, but doesn't send it to rekordbox or use it in mixes yet. It doesn't suggest genres, keys or playlists for your own tracks.
-- **It needs your cues.** It only suggests where the start and the drop may be, so a track without hot cues A and C is left out.
+- **It needs your cues.** It only suggests where the start and the drop may be, so a track without hot cues A and C is left out, unless it only needs its drop and you pick it here.
 - **It can't play everything.** Streaming tracks are left out, and so are tracks whose grid seems to drift or jump off the drums. It tells you which, and why. Some of those grids are right: [the beat finder](docs/details.md#your-own-playlists), an optional extra, lets in the ones it agrees with.
 - **It plays MP3, M4A and WAV,** in Chrome only.
 - **It shows you, but doesn't listen to you.** It can't yet follow what you do on your own decks.

@@ -4,7 +4,7 @@ const pw=require("playwright"),A=require("assert"),[,,url,shots]=process.argv;(a
   const b=await pw.chromium.launch({args:["--autoplay-policy=no-user-gesture-required"]}),p=await b.newPage({viewport:{width:1440,height:900}}),bad=[],asked=[];
   p.on("pageerror",e=>bad.push(String(e)));p.on("console",m=>{if(m.type()==="error")bad.push(m.text())});p.on("request",r=>{if(!/^(blob|data):/.test(r.url()))asked.push(r.url())});
   const pic=n=>shots?p.screenshot({path:`${shots}/${n}.png`}):null;
-  await p.goto(url);await p.waitForSelector("[data-list]");A.strictEqual(await p.locator("[data-list]").count(),4);A.strictEqual(await p.locator("[data-list] b b").count(),0,"a playlist's name became part of the page");await pic("1-playlists");
+  await p.goto(url);await p.waitForSelector("[data-list]");A.strictEqual(await p.locator("[data-list]").count(),5);A.strictEqual(await p.locator("[data-list] b b").count(),0,"a playlist's name became part of the page");await pic("1-playlists");
   await p.keyboard.press("Escape");A(await p.locator("#sheet").isVisible());
   await p.fill("#find","öld");A.strictEqual(await p.locator(".lists li:visible").count(),2);await p.fill("#find","");
   const t=Date.now();await p.click('[data-list="0"]');await p.waitForSelector("progress");await p.waitForFunction(()=>loading&&loading.at>=2,null,{timeout:120000});await pic("2-listening");

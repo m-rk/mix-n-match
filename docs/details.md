@@ -21,6 +21,7 @@ It opens in Chrome. Pick a playlist, and it listens to each track once, then pla
 
 - **What it reads:** the export and the music files it names. It changes neither, and never opens rekordbox's database.
 - **What it needs from a track:** a beat grid, a key, and hot cues A (where to start) and C (the drop). D (the breakdown) and E (the second drop) help it choose where to leave. Without those, it goes by where the sound thins out. Tracks it can't use are listed with the reason.
+- **No cue C:** with the beat finder, you can pick the drop yourself. It offers the three likeliest places, stacked so you can count the bars, and plays each one round and round. Use one, pick your own spot, or say none fit. The start is counted back from your pick in fours, unless the track has a cue A before it. Nothing is picked for you, and a track isn't mixed until you've picked. Picks are kept with `--decided FILE`, by rekordbox's track number, and never written to rekordbox or the music.
 - **BPM and grid:** rekordbox's. Each grid is moved by up to a tenth of a second, and never by more than a fifth of a beat, so it sits on the kicks and snares in the sound. The clearest parts of the track decide, so an off-beat bass line doesn't count against it. If the drums sit somewhere else, or the grid drifts off them or jumps to another part of the beat, the track is left out.
 - **Beat finder, if you want it:** some right grids seem to drift, often because of the bass line. Our beat finder can hear those tracks too, once you've picked a playlist. It never sees the grid. If it hears the same tempo, and the same beats to within 10 ms, the track plays. If not, the list says what it heard. It never changes a grid. You can start with the rest while it listens, and it waits while a mix plays.
 - **Tempo:** a track is sped up or slowed by up to 4%, and its pitch moves with it.
@@ -33,7 +34,7 @@ To use the beat finder, set it up as [the analysis page](../analysis/README.md) 
 .venv/bin/python helper/helper.py --model small0.ckpt --heard heard.json --decided decided.json
 ```
 
-`heard.json` keeps what it heard, by rekordbox's track number and never by name, so each track is heard once. It's heard again if the file or the beat finder changes. A changed grid is held against what was heard before. The sound itself is never saved. `decided.json` keeps what you accept and skip, by track number too. Without it, your choices last until the helper stops.
+`heard.json` keeps what it heard, by rekordbox's track number and never by name, so each track is heard once. It's heard again if the file or the beat finder changes. A changed grid is held against what was heard before. The sound itself is never saved. `decided.json` keeps what you accept, skip and pick, by track number too. Without it, your choices last until the helper stops.
 
 `python3 helper/helper.py --check` prints how many tracks and playlists can be played, without any names.
 
@@ -44,11 +45,11 @@ With the beat finder set up, "To check" lists what we'd change in the playlist y
 - **BPM:** the wrong tempo, half or double the right one, or slightly off so the beats slide.
 - **Grid:** off the beat, a tempo that changes when the music's doesn't, or the 1 on the wrong beat.
 - **Start cue:** no hot cue A, or one that isn't a whole number of 4-bar blocks before cue C. It needs a cue C to count from.
-- **Drop cue:** a hot cue C that's off the beat, or a beat away from the start of a bar. A track with no cue C shows three places the drop may be. They're to listen to, as we don't pick a drop for you.
+- **Drop cue:** a hot cue C that's off the beat, or a beat away from the start of a bar. A track with no cue C says "Pick from 3", which opens [the picker](#your-own-playlists). It's never accepted with the others. If it can't be mixed for another reason, it only shows where the drop may be.
 
 A suggestion shows only where the analysis is sure, and where the player's own grid check agrees. So most tracks get none, and some faults go unmentioned. It can't tell when an MP3 or M4A grid is under about 60 ms late, as programs differ by up to 51 ms on where such a file starts. How often each kind is right is on [the analysis page](../analysis/README.md#what-to-check-suggests).
 
-Accept and Skip are remembered by mix n match only. Nothing is written to rekordbox, the export or your music, and mixes still use rekordbox's own grid and cues. A track with all eight hot cues in use shows the better spot, without a way to accept it. The export doesn't say which tracks have Analysis Lock on. Genre, key and playlists aren't suggested yet.
+Accept and Skip are remembered by mix n match only. Nothing is written to rekordbox, the export or your music, and mixes still use rekordbox's own grid and cues, or the drop you picked where there's no cue C. A track with all eight hot cues in use shows the better spot, without a way to accept it. The export doesn't say which tracks have Analysis Lock on. Genre, key and playlists aren't suggested yet.
 
 ## Track analysis
 
@@ -62,4 +63,4 @@ bin/check
 
 It runs every test, builds the page and stops at the first failure. It needs Node and Python 3, uses no network and installs nothing. When there are Python tests, they need numpy, soundfile and pytest: set `MNM_PYTHON` to a Python that has them.
 
-`screens.js`, `sound.js`, `to-check.js`, `playlist.js`, `suggestions.js`, `whole-set.js` and `listening.js` in `player/tests/` drive a real browser, so `bin/check` leaves them out. They need [Playwright](https://playwright.dev). For example: `node player/tests/screens.js chromium player/mix-n-match.html`. The last four use a playlist through the helper: `made-up-library.js` makes a library for them, and needs ffmpeg. `listening.js` checks that the sound keeps going while the beat finder listens. `endings.js` scores the player on tracks from `analysis/tests/make_endings.py`, without a browser. So does `grids.js`: it tries each track with its right grid and with wrong ones, and counts which the player takes. `suggest.js` tries each track with one thing wrong at a time, and counts how often each kind of suggestion in "To check" is right.
+`screens.js`, `sound.js`, `to-check.js`, `pick.js`, `playlist.js`, `suggestions.js`, `pick-real.js`, `whole-set.js` and `listening.js` in `player/tests/` drive a real browser, so `bin/check` leaves them out. They need [Playwright](https://playwright.dev). For example: `node player/tests/screens.js chromium player/mix-n-match.html`. The last five use a playlist through the helper: `made-up-library.js` makes a library for them, and needs ffmpeg. `listening.js` checks that the sound keeps going while the beat finder listens. `endings.js` scores the player on tracks from `analysis/tests/make_endings.py`, without a browser. So does `grids.js`: it tries each track with its right grid and with wrong ones, and counts which the player takes. `suggest.js` tries each track with one thing wrong at a time, and counts how often each kind of suggestion in "To check" is right.

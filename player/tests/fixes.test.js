@@ -8,7 +8,5 @@ const c=new f.Choices(),[a,b,d]=all.map(x=>x.id);c.say([a],"yes");c.say([a,b,d],
 // A real one's answer, kept as numbers and read back. It no longer counts once rekordbox has something else there
 const r={id:"3|bpm",field:"bpm",value:{now:87,to:174,at:.3}},q=new f.Choices();q.say([r.id],"no");q.say([r.id],"yes");const k=f.toKeep(q.said[r.id],r);A(Object.values(k).every(v=>typeof v==="number"||typeof v==="boolean"));const z=new f.Choices();z.said[r.id]=f.kept(k,r);A.strictEqual(z.of(r.id),"yes");z.undo();A.strictEqual(z.of(r.id),"no");z.undo();A.strictEqual(z.of(r.id),null);
 A.strictEqual(f.kept(k,{...r,value:{...r.value,now:174}}),null);A.strictEqual(f.kept(undefined,r),null);A.strictEqual(f.toKeep(undefined,r),null);
-const has=(lib,w)=>p.choose(lib,w).set.some(t=>t.name==="Borrowed Ladder"),w={...p.DEFAULTS,keys:"any",tracks:9},id="Borrowed Ladder|drop";
-A(!has(p.LIBRARY,w),"used before it's accepted");c.say([id],"yes");A(has(f.withChoices(p.LIBRARY,c),w),"not used once accepted");A(!p.choose(f.withChoices(p.LIBRARY,c),w).say.some(s=>/Borrowed/.test(s)));
-c.say([id,"Paper Lanterns|drop"],"no");A(!p.choose(f.withChoices(p.LIBRARY,c),w).set.some(t=>/Borrowed|Paper/.test(t.name)),"a skipped drop is still used");A.strictEqual(p.LIBRARY.find(t=>t.name==="Borrowed Ladder").drops[0].sure,.41,"the library itself changed");
+A(!all.some(x=>x.field==="drop"),"a drop is picked by ear, never accepted here");
 console.log("fixes: all passed;",all.length,"fixes on",new Set(all.map(x=>x.track)).size,"tracks:",[3,2,1].map(s=>f.SURENESS[s]+" "+all.filter(x=>x.sure===s).length).join(", "));

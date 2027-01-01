@@ -14,10 +14,14 @@ function nearest(t,x){let a=0,b=t.length-1;while(b-a>1){const c=(a+b)>>1;t[c]<=x
 const LEFTOUT={missing:"The file isn’t where rekordbox says",streaming:"Streaming or copy-protected",cloud:"Only in the cloud, not on this Mac",blocked:"This Mac won’t let us read the file",kind:"A kind of file Chrome can’t play",unknown:"The file isn’t in the export"};
 const plain=s=>s.replace(/</g,"‹").replace(/>/g,"›").replace(/"/g,"”").replace(/&(?=[#\w]+;)/g,"＆"); // a name can never become part of the page
 // What can be told from the export alone. `skip` says why a track can't be used.
-function fromExport(r){
+// A track with no cue C goes by the drop picked for it, if there is one. `wants` is what it takes to ask for that.
+function fromExport(row){
+  const r=cued(row),asks=row.cues.C===undefined;
   const t={k:r.k,heard:r.heard,can:r.file==="ok",decided:r.decided||{},name:plain(r.name).slice(0,60),artist:plain(r.artist).slice(0,60),genre:plain(r.genre)||"No genre",wheel:wheelOf(r.key),real:true,cues:r.cues,grid:r.grid,sections:[]};t.key=t.wheel?keyName(t.wheel):"";
   const{A,C}=r.cues;let no=r.file!=="ok"?LEFTOUT[r.file]||LEFTOUT.unknown:!r.grid.length?"No beat grid":!t.wheel?(r.key?"A key we can’t read":"No key"):A===undefined||C===undefined?`No hot cue ${A===undefined?C===undefined?"A or C":"A":"C"}`:C<=A?"Cue C comes before cue A":null;
   if(!no){const b=beatsOf(r.grid,Math.max(C,r.secs)+5),i=nearest(b,C),T=(b[i+1]||b[i])-b[i]||60/r.grid[0][1];if(Math.abs(b[i]-C)>OFF*T)no="Cue C isn’t on a beat of the grid"}
+  if(asks&&r.file==="ok"&&r.grid.length&&t.wheel){const b=beatsOf(r.grid,r.secs+5),g=Array.from(b.subarray(1),(v,i)=>v-b[i]).sort((p,q)=>p-q);Object.assign(t,{row,picked:!!r.picked,wants:{A:row.cues.A,T:g[g.length>>1],secs:r.secs}});
+    if(r.off)no="The drop you picked isn’t on a beat of the grid";else if(no&&stillGood(row.decided?.drop,r.secs))no+=". You said none of the places fit"}
   return{...t,skip:no}}
 // ---- listening to one track
 const HOP=64;
@@ -149,6 +153,8 @@ function warp(pcm,sr,t){
   for(let i=0;i<len;i+=STEP){const b=src(i+STEP),d=(b-a)/STEP,e=Math.min(len,i+STEP);
     for(let j=i,p=a;j<e;j++,p+=d){const q=Math.floor(p),f=Math.round((p-q)*FINE)*TAPS,s=q-TAPS/2+1;if(s<0||s+TAPS>n)continue;let u=0,v=0;for(let k=0;k<TAPS;k++){const w=S[f+k];u+=L[s+k]*w;v+=R[s+k]*w}l[j]=u;r[j]=v}a=b}
   const fade=Math.min(len,Math.round(.004*SR));for(let i=0;i<fade;i++){l[i]*=i/fade;r[i]*=i/fade}return out}
-// One piece of work for the background: listen to a track, and say what we'd change if it's been analysed (`only` that, if it can't be mixed anyway), fit it to the set, or make a made-up one
-async function job(q,rest){if(q.listen){const t=q.listen,S=sense(q.pcm,q.sr),r=q.only?{}:judge(S,t),m=t.heard?.more;return m?{...r,fixes:suggest(t,m,S),places:dropPlaces(t,m)}:r}const x=q.pcm?warp(q.pcm,q.sr,q.t):await render(q.t,q.slow,rest);return{x,p:peaks(x,q.t,q.slow)}}
+// One piece of work for the background: listen to a track, and say what we'd change if it's been analysed (`only` that, if it can't be mixed anyway),
+// get one ready for picking its drop, fit it to the set, or make a made-up one. A picked drop isn't a cue, so what we'd change goes by the track's own cues
+async function job(q,rest){if(q.listen){const t=q.listen,S=sense(q.pcm,q.sr),r=q.only?{}:judge(S,t),m=t.heard?.more,own=t.row?{...t,cues:t.row.cues}:t;return m?{...r,fixes:suggest(own,m,S),places:dropPlaces(own,m)}:r}
+  if(q.look){const x=q.pcm||await alone(q.t);return{x,w:look(x,q.sr,q.look)}}const x=q.pcm?warp(q.pcm,q.sr,q.t):await render(q.t,q.slow,rest);return{x,p:peaks(x,q.t,q.slow)}}
 if(typeof module!=="undefined")module.exports={crack,rises,band,power,wheelOf,beatsOf,nearest,fromExport,lineUp,sense,confirms,judge,listen,waysOut,suits,warp,secAt};
