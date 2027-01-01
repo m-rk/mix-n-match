@@ -51,14 +51,14 @@ Choose the genres, how far the key can move, and the pace. Turn off any transiti
 
 ## See what could be tidied
 
-<p><img src="docs/pictures/to-check.png" alt="A list of made-up tracks with suggested fixes to accept or skip" width="100%"></p>
+<p><img src="docs/pictures/to-check.png" alt="Made-up tracks with a suggested BPM, grid, start cue or drop cue for each, to accept or skip" width="100%"></p>
 
-**To check** shows how it will suggest fixes to a track's BPM, grid, key, cues, genre and playlists. You decide on each one.
+**To check** listens to a playlist of yours and suggests fixes to BPM, grids, start cues and drop cues, each with the reason. It says nothing where it isn't sure. Accept or skip each one, and undo any of them. It needs [the beat finder](docs/details.md#your-own-playlists), an optional extra.
 
 ## What it can't do yet
 
-- **The fixes are only examples.** They're on the made-up tracks, and accepting one changes nothing outside the page.
-- **It needs your cues.** It doesn't find the start or the drop for you yet, so a track without hot cues A and C is left out.
+- **Fixes stay in mix n match.** It remembers what you accept, but doesn't send it to rekordbox or use it in mixes yet. It doesn't suggest genres, keys or playlists for your own tracks.
+- **It needs your cues.** It only suggests where the start and the drop may be, so a track without hot cues A and C is left out.
 - **It can't play everything.** Streaming tracks are left out, and so are tracks whose grid seems to drift or jump off the drums. It tells you which, and why. Some of those grids are right: [the beat finder](docs/details.md#your-own-playlists), an optional extra, lets in the ones it agrees with.
 - **It plays MP3, M4A and WAV,** in Chrome only.
 - **It shows you, but doesn't listen to you.** It can't yet follow what you do on your own decks.
@@ -66,6 +66,6 @@ Choose the genres, how far the key can move, and the pace. Turn off any transiti
 ## More
 
 - [How it works with your music, and how to run the tests](docs/details.md)
-- [The track analysis](analysis/README.md), which works out BPM, grid, drops and start. The player doesn't use those yet.
+- [The track analysis](analysis/README.md), which works out BPM, grid, drops and start for the suggestions
 
 MIT licence. See [LICENSE](LICENSE). The two fonts in `player/fonts/` are under the SIL Open Font License, with their licences beside them.

@@ -13,7 +13,7 @@ from urllib.parse import quote
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from helper import Finder, Library, check, finder_for, newest_export, path_of, serve
+from helper import Decided, Finder, Library, check, finder_for, newest_export, path_of, serve
 
 NAMES = ['Näme 50% #1 & "two" <b>', "Plain", "Gone", "Streamed", "Picture"]
 
@@ -134,6 +134,9 @@ while line := sys.stdin.buffer.readline():
     how = b[0]
     if how == 1: sys.exit(1)
     if how == 2: time.sleep(60)
+    if how == 4:
+        print(json.dumps(dict(T=0.5, p=1, slide=0, more=dict(bpm=120, T=0.5, p=0.1, slide=0, bpm_sure=1, one_sure=1, starts=[None, 0], maybe=[dict(time=9, bar=1, start=None, name="a name")], name="a name"))), flush=True)
+        continue
     print(json.dumps({} if how == 3 else dict(T=0.5, p=len(b) / 1e6, slide=0.001, name="a name")), flush=True)
 """
 SOUND_BYTES = 2 * 44100 * 2
@@ -189,6 +192,47 @@ def test_asks_the_finder_and_keeps_what_it_heard(finder):
     (d / "judge.py").write_text("# a new version")
     s.finder = make()
     assert set(listed().values()) == {None}
+
+
+def test_passes_on_the_whole_analysis_in_numbers(finder):
+    s, root, ask, files, d, hear, make = finder
+    v = json.loads(hear(0, 4)[1])
+    assert v["more"] == dict(bpm=120, T=0.5, p=0.1, slide=0, bpm_sure=1, one_sure=1, starts=[None, 0], maybe=[dict(time=9, bar=1, start=None)])
+    assert v in [t["heard"] for t in json.loads(ask(root + "/playlist/0")[1])["tracks"] if t["k"] == 0]
+
+
+def test_keeps_what_was_decided(run):
+    s, root, ask, tmp, files = run
+    keep, me = tmp / "decided.json", f"http://127.0.0.1:{s.server_port}"
+    s.decided = Decided(str(keep))
+    say = lambda k, v, **h: ask(root + f"/decide/{k}", "POST", json.dumps(v).encode(), **(h or dict(Origin=me)))[0]
+    got = lambda: json.loads(ask(root + "/playlist/0")[1])
+    first = lambda: next(t["decided"] for t in got()["tracks"] if t["k"] == 0)
+    yes = dict(yes=True, now=63.5, to=127)
+    assert got()["keeps"] is True and first() == {}
+    assert say(0, dict(kind="bpm", value=yes)) == 200 and say(0, dict(kind="drop", value=dict(none=True, secs=200.5))) == 200
+    assert first() == dict(bpm=yes, drop=dict(none=True, secs=200.5))
+    assert set(json.loads(keep.read_text())["decided"]) == {"11"}  # the track's number, and no name or path
+    os.utime(files[0], ns=(1, 1))
+    s.decided = Decided(str(keep))  # started again, and the file changed: it's still known
+    assert first()["bpm"] == yes
+    assert say(0, dict(kind="bpm", value=None)) == 200 and say(0, dict(kind="drop", value=None)) == 200 and json.loads(keep.read_text()) == dict(decided={})
+    for bad in (dict(kind="name", value=yes), dict(kind="bpm", value=dict(to="a name")), dict(kind="bpm", value={}), dict(kind="bpm", value=dict(a=[1])), dict(kind=[], value=yes), dict(kind="bpm"), [1]):
+        assert say(0, bad) == 400
+    assert say(99, dict(kind="bpm", value=yes)) == 404 and say(0, dict(kind="bpm", value=yes), Origin="http://evil.example") == 404
+    assert json.loads(keep.read_text()) == dict(decided={})
+    s.decided.saved = str(tmp / "no such folder" / "x")
+    assert say(0, dict(kind="bpm", value=yes)) == 503 and first() == {}  # not saved, and it says so
+
+
+def test_choices_without_a_file_and_with_a_damaged_one(run):
+    s, root, ask, tmp, files = run
+    s.decided = Decided()
+    assert s.decided.say("11", "bpm", dict(yes=True)) and json.loads(ask(root + "/playlist/0")[1])["keeps"] is False
+    bad = tmp / "bad.json"
+    bad.write_text("{not json")
+    d = Decided(str(bad))
+    assert d.say("11", "bpm", dict(yes=True)) and d.of("11") == dict(bpm=dict(yes=True)) and bad.read_text() == "{not json"
 
 
 def test_the_finder_is_only_for_this_page_and_real_tracks(finder):

@@ -6,7 +6,7 @@ const A=require("assert"),{chromium}=require("playwright");(async()=>{
   const mine=r=>/\/hear\//.test(r.url());p.on("request",r=>{if(mine(r)){asked++;on++}});for(const e of["requestfinished","requestfailed"])p.on(e,r=>{if(mine(r))on--});
   await p.goto(process.argv[2]);await p.click('[data-list="0"]');await p.waitForSelector("#use",{timeout:180000});
   // Plenty to hear: the two tracks that seem to slide, over and over
-  await p.evaluate(()=>{const two=REAL.left.filter(t=>t.unsure),rest=REAL.left.filter(t=>!t.unsure);window.testQuiet=()=>{turnOf++;second?.quit.abort();second=null};
+  await p.evaluate(()=>{const two=REAL.left.filter(t=>t.unsure),rest=REAL.left.filter(t=>!t.unsure);window.testQuiet=()=>{turnOf++;second?.quit.abort();study?.quit.abort();second=study=null};
     window.testHear=()=>{testQuiet();const me=turnOf;REAL.left=[...rest,...Array.from({length:40},(_,i)=>({...two[i%2]}))];hearAgain(REAL,()=>me!==turnOf)};testQuiet()});
   await p.click("#use");await p.waitForFunction(()=>ready&&!busy&&SET.slice(0,2).every(t=>pk[t.i]),null,{timeout:90000});
   const sum={true:{lost:0,skipped:0},false:{lost:0,skipped:0}};

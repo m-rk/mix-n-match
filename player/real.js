@@ -15,7 +15,7 @@ const LEFTOUT={missing:"The file isn’t where rekordbox says",streaming:"Stream
 const plain=s=>s.replace(/</g,"‹").replace(/>/g,"›").replace(/"/g,"”").replace(/&(?=[#\w]+;)/g,"＆"); // a name can never become part of the page
 // What can be told from the export alone. `skip` says why a track can't be used.
 function fromExport(r){
-  const t={k:r.k,heard:r.heard,name:plain(r.name).slice(0,60),artist:plain(r.artist).slice(0,60),genre:plain(r.genre)||"No genre",wheel:wheelOf(r.key),real:true,cues:r.cues,grid:r.grid,sections:[]};t.key=t.wheel?keyName(t.wheel):"";
+  const t={k:r.k,heard:r.heard,can:r.file==="ok",decided:r.decided||{},name:plain(r.name).slice(0,60),artist:plain(r.artist).slice(0,60),genre:plain(r.genre)||"No genre",wheel:wheelOf(r.key),real:true,cues:r.cues,grid:r.grid,sections:[]};t.key=t.wheel?keyName(t.wheel):"";
   const{A,C}=r.cues;let no=r.file!=="ok"?LEFTOUT[r.file]||LEFTOUT.unknown:!r.grid.length?"No beat grid":!t.wheel?(r.key?"A key we can’t read":"No key"):A===undefined||C===undefined?`No hot cue ${A===undefined?C===undefined?"A or C":"A":"C"}`:C<=A?"Cue C comes before cue A":null;
   if(!no){const b=beatsOf(r.grid,Math.max(C,r.secs)+5),i=nearest(b,C),T=(b[i+1]||b[i])-b[i]||60/r.grid[0][1];if(Math.abs(b[i]-C)>OFF*T)no="Cue C isn’t on a beat of the grid"}
   return{...t,skip:no}}
@@ -149,6 +149,6 @@ function warp(pcm,sr,t){
   for(let i=0;i<len;i+=STEP){const b=src(i+STEP),d=(b-a)/STEP,e=Math.min(len,i+STEP);
     for(let j=i,p=a;j<e;j++,p+=d){const q=Math.floor(p),f=Math.round((p-q)*FINE)*TAPS,s=q-TAPS/2+1;if(s<0||s+TAPS>n)continue;let u=0,v=0;for(let k=0;k<TAPS;k++){const w=S[f+k];u+=L[s+k]*w;v+=R[s+k]*w}l[j]=u;r[j]=v}a=b}
   const fade=Math.min(len,Math.round(.004*SR));for(let i=0;i<fade;i++){l[i]*=i/fade;r[i]*=i/fade}return out}
-// One piece of work for the background: listen to a track, fit it to the set, or make a made-up one
-async function job(q,rest){if(q.listen)return listen(q.pcm,q.sr,q.listen);const x=q.pcm?warp(q.pcm,q.sr,q.t):await render(q.t,q.slow,rest);return{x,p:peaks(x,q.t,q.slow)}}
+// One piece of work for the background: listen to a track, and say what we'd change if it's been analysed (`only` that, if it can't be mixed anyway), fit it to the set, or make a made-up one
+async function job(q,rest){if(q.listen){const t=q.listen,S=sense(q.pcm,q.sr),r=q.only?{}:judge(S,t),m=t.heard?.more;return m?{...r,fixes:suggest(t,m,S),places:dropPlaces(t,m)}:r}const x=q.pcm?warp(q.pcm,q.sr,q.t):await render(q.t,q.slow,rest);return{x,p:peaks(x,q.t,q.slow)}}
 if(typeof module!=="undefined")module.exports={crack,rises,band,power,wheelOf,beatsOf,nearest,fromExport,lineUp,sense,confirms,judge,listen,waysOut,suits,warp,secAt};

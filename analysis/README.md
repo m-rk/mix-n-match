@@ -165,6 +165,48 @@ It was worked out on `build` and `unseen`. What it had to reach was written down
 
 No other wrong grid got through more often. The cost was one halftime track of the 350, left out with its right grid. That's 1 in 50 for its kind, which is the most that was allowed. The second weak spot is still there.
 
+## What To check suggests
+
+`player/suggest.js` turns this into suggestions for a real track. It holds what rekordbox has against what the analysis hears, and shows a suggestion only when the player's own grid check backs it up. `finder.py` hands it the tempo, beat 1, the three likeliest drops and the start counted back from every bar, each in numbers only.
+
+`node player/tests/suggest.js` tries each made-up track as rekordbox would have it with nothing wrong, and then with one thing wrong at a time. A suggestion is right if it puts back what was there.
+
+```sh
+python tests/make_grids.py OUT checks tight 0 15
+FINDER="python small0.ckpt" node ../player/tests/suggest.js OUT/*.mp3
+```
+
+The rules were worked out on 112 tracks from `unseen`. Then the pass marks were written down: a kind stays only if 98 in 100 are right where it says "Sure" and 90 in 100 where it says "Fairly sure", and at most 1 in 100 tracks with nothing wrong may get one. `checks` is 105 new tracks, 15 of each of the seven kinds, scored once:
+
+| Kind | Right, where sure | Right, where fairly sure |
+|---|---|---|
+| BPM | 229 of 229 | 132 of 132 |
+| Grid | 696 of 697 | 282 of 283 |
+| Start cue | 203 of 203 | 149 of 150 |
+| Drop cue, moved onto the beat or the bar | 183 of 183 | 122 of 122 |
+
+None of the 105 tracks got a suggestion with nothing wrong, whichever cues it had. It stays quiet a lot, because it has to be sure:
+
+| What was wrong | Found |
+|---|---|
+| Tempo half, double, or 0.05 to 1.3 BPM out | 344 of 525 |
+| Tempo 0.02 BPM out | 17 of 105 |
+| Grid a quarter, a third or half a beat out | 532 of 840 |
+| Grid jumps a quarter of a beat halfway | 72 of 105 |
+| Grid changes tempo halfway when the music doesn't | 46 of 105 |
+| The 1 on the wrong beat | 328 of 630 |
+| Cue C off the beat, or a beat out | 305 of 525 |
+| No cue A, or cue A up to a bar out | 352 of 496 |
+
+Made-up tracks with one fault at a time are easier than real ones, so expect less of it on real music.
+
+Four kinds aren't suggested:
+
+- **Where the drop is**, for a track with no cue C. Our first choice isn't right often enough, as the scores above show, so the three places are only shown.
+- **Genre.** Nothing here hears it, and made-up tracks can't test it, as their genre is only the tempo and drum pattern we gave them. Even so, a guess from those two got 78 in 100 right among house, techno, trance and disco.
+- **Key.** Nothing here hears it yet.
+- **A grid under about 60 ms late**, as rekordbox and Chrome can differ by up to 51 ms on where an MP3 or M4A starts.
+
 ## Licences
 
 All the test music is made by `tests/make_tracks.py`. Nothing is sampled.
