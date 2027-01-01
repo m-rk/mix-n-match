@@ -17,6 +17,12 @@ for(const s of["dnb","house"]){const t=beat(s),S=L.sense([t.x],SR),T=t.T,bar=4*T
   one(go({cues:{C:at(16)}}),"start",at(0),2,"no cue A");one(go({cues:{A:at(4)+T,C:at(16)}}),"start",at(4),3,"A a beat late");A.deepStrictEqual(go({cues:{A:at(6),C:at(16)}}),[]);A.deepStrictEqual(go({cues:{A:at(4),C:at(16)}}),[]); // two bars out could go either way, and a later start is yours to choose
   // All eight hot cues in use: to look at only
   const full=go({cues:{A:at(0)+T,B:at(8),C:at(16),D:at(32),E:at(48),F:at(50),G:at(52),H:at(56)}});one(full,"start",at(0),3,"all eight");A(full[0].look&&/All eight/.test(full[0].why));A(!go({cues:{A:at(0)+T,C:at(16)}})[0].look);
+  // Where a new grid goes, in rekordbox's own time: on beats it already has, or for a WAV where we hear it. Anything else can't be sent
+  for(const late of[0,.0251,.0512])for(const n of late?[3]:[1,2]){const g=(f,b,o,w)=>go({grid:[[at(0)+late+f*T,b,n]],cues:{},...o},w),near=(f,c,say)=>{const k=(f.value.from-late-at(0))/T;A(!f.hold&&Math.abs(k-Math.round(k))<.03&&f.value.one===((Math.round(k)%4)+4)%4+1,`${say}, ${late}, ${n}: ${JSON.stringify(f)}`)};
+    for(const f of[0,1,2,3]){const r=g(f,bpm/2);if(r.length)near(r[0],0,"half speed from beat "+(f+1))}
+    for(const f of[0,.5,1.5]){const r=g(f,bpm*2);if(r.length)near(r[0],0,"twice the speed from "+f)}
+    if(!late)for(const[f,b]of[[0,bpm+1],[.25,bpm]]){const r=g(f,b,{exact:true});A.strictEqual(r.length,1);near(r[0],0,"a WAV");A(/51 ms/.test(g(f,b)[0].hold));A(/which beat is the 1/.test((g(f,b,{exact:true},{one_sure:.8})[0]||{hold:"which beat is the 1"}).hold))}}
+  A(go({grid:[[at(0),bpm/2,1]],cues:{}}).length&&go({grid:[[at(0)+T/2,bpm*2,1]],cues:{}}).length);
   // Where the analysis isn't sure, or hears something the sound doesn't back up, nothing is said
   const off={grid:[[at(0),bpm+1,1]],cues:{}},half={grid:[[at(0),bpm/2,1]],cues:{}};A.deepStrictEqual(go(off,{bpm_sure:.8}),[]);A.deepStrictEqual(go(off,{slide:.05}),[]);A.deepStrictEqual(go(half,{bpm_sure:.95}),[]);A.deepStrictEqual(go(off,{bpm:bpm+3,T:60/(bpm+3)}),[]);
   A.deepStrictEqual(go({grid:[[at(0),bpm,2]],cues:{}},{one_sure:.8}),[]);A.deepStrictEqual(L.suggest({grid,cues:right},undefined,S),[]);

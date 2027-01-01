@@ -1,7 +1,7 @@
 """Hands the player your rekordbox playlists and music, on this computer only.
 
     python3 helper/helper.py [--export FILE] [--page FILE] [--numbers FILE] [--no-open] [--check]
-                             [--model FILE [--heard FILE]] [--decided FILE]
+                             [--model FILE [--heard FILE]] [--decided FILE] [--library FILE]
 
 It reads rekordbox's own XML export and the music files it names, and changes neither. It never opens rekordbox's
 database. It answers only this computer, only at an address made up afresh each time, and hands over a file only by
@@ -10,7 +10,8 @@ its number in the export, never by a path. Press Ctrl-C or close the window to s
 With --model, the page can also ask our beat finder (analysis/finder.py) about a track it isn't sure of. The page sends the
 sound, which goes straight to the finder and never onto the disk. What it heard is kept in --heard, by track number.
 
-What you accept or skip on the page is kept in --decided, by track number. It never goes to rekordbox.
+What you accept or skip on the page is kept in --decided, by track number. With --library, the page can
+send what you accepted to a made-up library (send.py). It's never sent to rekordbox.
 """
 import argparse
 import hashlib
@@ -33,6 +34,9 @@ import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from send import MOST, Refused, Sender, is_lock
+
 SOUND = {"mp3": "audio/mpeg", "m4a": "audio/mp4", "wav": "audio/wav"}  # what Chrome plays by itself
 CLOUD_ONLY = 0x40000000  # macOS's mark on a file that's only a stand-in: opening it would download it
 RULES = "; ".join([  # what the page may do. It can only talk to this helper, so no track name can leave through it
@@ -45,6 +49,7 @@ NUMBERS = ("listed", "usable", "left_out", "gone", "missing", "streaming", "no_g
 PLAYED = ("tracks", "mixes", "set_s", "played_s", "lost_ms", "skipped_ms", "frames", "late", "late_two", "late_most_ms", "slow", "slow_most_ms", "sound_mb", "page_mb")
 # What can be decided about a track. The values are numbers and true or false only, so nothing about a track can be in them
 DECIDE = ("bpm", "grid", "start", "cue", "genre", "drop")
+SENDS = ("bpm", "grid", "start", "cue", "drop")  # what can be sent to the library
 LONGEST = 2 * 44100 * 60 * 20  # bytes of sound the page may send for one track: 20 minutes
 
 
@@ -84,7 +89,7 @@ class Library:
     """Everything the export says that the player needs. Track numbers count from 0, in the export's order."""
 
     def __init__(self, export):
-        self.tracks, self.playlists, ids, places = [], [], {}, {}
+        self.tracks, self.playlists, self.locked, self.knows_locks, ids, places = [], [], set(), False, {}, {}
         root = None
         for event, e in ET.iterparse(export, events=("start", "end")):
             if root is None:
@@ -110,7 +115,7 @@ class Library:
                 cues["ABCDEFGH"[n]] = number(q.get("Start"))
         num = e.get("TrackID") or ""
         return dict(k=k, id=num if re.fullmatch(r"[0-9]{1,18}", num) else None, name=e.get("Name") or "No name", artist=e.get("Artist") or "", genre=(e.get("Genre") or "").strip(), key=(e.get("Tonality") or "").strip(),
-                    secs=number(e.get("TotalTime")), grid=[g for g in grid if g[1] > 0], cues=cues, path=path_of(e.get("Location")))
+                    secs=number(e.get("TotalTime")), grid=[g for g in grid if g[1] > 0], cues=cues, place=e.get("Location"), path=path_of(e.get("Location")))
 
     def _lists(self, node, above, ids, places):
         for n in node.findall("NODE"):
@@ -120,6 +125,9 @@ class Library:
             else:
                 look = ids if n.get("KeyType") == "0" else places
                 keys = [t.get("Key") for t in n.findall("TRACK")]
+                if is_lock(n.get("Name")):  # the export doesn't say which tracks have Analysis Lock on, so a playlist can
+                    self.knows_locks = True
+                    self.locked.update(self.tracks[look[k]]["id"] for k in keys if k in look)
                 self.playlists.append(dict(name=" / ".join(name), tracks=[look[k] for k in keys if k in look], gone=sum(k not in look for k in keys)))
 
     def file(self, k):
@@ -144,13 +152,17 @@ class Library:
             return None, "cloud"
         return (p, None) if os.access(p, os.R_OK) else (None, "blocked")
 
-    def playlist(self, n, finder=None, decided=None):
-        out = []
+    def playlist(self, n, finder=None, decided=None, sender=None):
+        out, holds = [], {}
+        for p in self.playlists:
+            for k in set(p["tracks"]):
+                holds.setdefault(k, []).append(p["name"])
         for k in self.playlists[n]["tracks"]:
-            t = {x: v for x, v in self.tracks[k].items() if x not in ("path", "id")}
+            t = {x: v for x, v in self.tracks[k].items() if x not in ("path", "id", "place")}
             path, why = self.file(k)
-            out.append(dict(t, file=why or "ok", heard=finder.known(self.tracks[k]["id"], path) if finder and path else None, decided=decided.of(self.tracks[k]["id"]) if decided else {}))
-        return dict(name=self.playlists[n]["name"], gone=self.playlists[n]["gone"], finder=bool(finder), keeps=bool(decided and decided.saved), tracks=out)
+            num = self.tracks[k]["id"]
+            out.append(dict(t, file=why or "ok", exact=bool(path) and path.lower().endswith(".wav"), lists=holds[k], locked=num in self.locked, sent=sender.of(num) if sender and num else {}, heard=finder.known(self.tracks[k]["id"], path) if finder and path else None, decided=decided.of(self.tracks[k]["id"]) if decided else {}))
+        return dict(name=self.playlists[n]["name"], gone=self.playlists[n]["gone"], finder=bool(finder), keeps=bool(decided and decided.saved), sends=bool(sender), last=sender.last() if sender else 0, knows_locks=self.knows_locks, tracks=out)
 
 
 class Decided:
@@ -376,7 +388,7 @@ class Helper(BaseHTTPRequestHandler):
         if ask == ("library", None):
             return self._json([dict(name=p["name"], count=len(p["tracks"]) + p["gone"]) for p in L.playlists])
         if ask and ask[0] == "playlist" and ask[1] is not None and ask[1] < len(L.playlists):
-            return self._json(L.playlist(ask[1], self.server.finder, self.server.decided))
+            return self._json(L.playlist(ask[1], self.server.finder, self.server.decided, self.server.sender))
         if ask and ask[0] == "audio" and ask[1] is not None:
             return self._audio(ask[1])
         self._no()
@@ -442,6 +454,36 @@ class Helper(BaseHTTPRequestHandler):
             return self._no(400)
         return self._json(True) if self.server.decided.say(num, kind, value) else self._no(503)
 
+    def _send_on(self, size):
+        """Send what was accepted to the made-up library: {"list": [{"k": ..., "kind": ..., "value": {...}}]}."""
+        try:
+            items = []
+            for x in json.loads(self.rfile.read(size))["list"]:
+                k, kind, value = x["k"], x["kind"], x["value"]
+                if type(k) is not int or not 0 <= k < len(self.server.library.tracks) or not self.server.library.tracks[k]["id"] or kind not in SENDS or not Decided.fits(value):
+                    raise ValueError
+                items.append((self.server.library.tracks[k], kind, value))
+            if not 0 < len(items) <= MOST:
+                raise ValueError
+        except (ValueError, TypeError, KeyError):
+            return self._no(400)
+        try:
+            no = self.server.sender.send(items, self.server.library.locked)
+            self._sent(sent=len(items) - len(no), no=no)
+        except Refused as e:
+            self._sent(refused=str(e))
+
+    def _take_back(self):
+        try:
+            self._sent(back=self.server.sender.undo())
+        except Refused as e:
+            self._sent(refused=str(e))
+
+    def _sent(self, **more):
+        """What happened, and everything that's in the library now, by the player's track numbers."""
+        every = self.server.sender.every()
+        self._json(dict(more, last=self.server.sender.last(), all={t["k"]: every[t["id"]] for t in self.server.library.tracks if t["id"] in every}))
+
     def do_POST(self):
         size = int(number(self.headers.get("Content-Length"), -1))
         ask = self._allowed()
@@ -449,6 +491,10 @@ class Helper(BaseHTTPRequestHandler):
             return self._hear(ask[1], size)
         if ask and ask[0] == "decide" and ask[1] is not None and ask[1] < len(self.server.library.tracks) and self.headers.get("Origin") and 0 < size < 1000:
             return self._decide(ask[1], size)
+        if ask == ("send", None) and self.server.sender and self.headers.get("Origin") and 0 < size < 400 * MOST:
+            return self._send_on(size)
+        if ask == ("takeback", None) and self.server.sender and self.headers.get("Origin") and size == 0:
+            return self._take_back()
         if ask != ("numbers", None) or not self.headers.get("Origin") or not 0 < size < 4000:
             return self._no()
         try:
@@ -480,10 +526,10 @@ def check(library):
     print(f"Playlists: {len(sizes)}, with 5 or more such tracks: {sum(n >= 5 for n in sizes)}, with 20 or more: {sum(n >= 20 for n in sizes)}")
 
 
-def serve(library, page, numbers=None, port=0, finder=None, decided=None):
+def serve(library, page, numbers=None, port=0, finder=None, decided=None, sender=None):
     s = ThreadingHTTPServer(("127.0.0.1", port), Helper)
     s.daemon_threads = True
-    s.library, s.page, s.numbers, s.finder, s.decided, s.token = library, page, numbers, finder, decided or Decided(), secrets.token_urlsafe(24)
+    s.library, s.page, s.numbers, s.finder, s.decided, s.sender, s.token = library, page, numbers, finder, decided or Decided(), sender, secrets.token_urlsafe(24)
     return s, f"http://127.0.0.1:{s.server_port}/{s.token}/"
 
 
@@ -507,6 +553,7 @@ def main():
     a.add_argument("--model", help="the beat finder's model. Without it, the page does without the finder")
     a.add_argument("--heard", help="where to keep what the beat finder heard: track numbers and times, no names")
     a.add_argument("--decided", help="where to keep what you accept, skip or pick: track numbers and values, no names. Without it, that lasts until the helper stops")
+    a.add_argument("--library", help="a made-up library in rekordbox's XML format, to send what you accept to. Any other file is refused")
     a.add_argument("--no-open", action="store_true", help="print the address and don't open Chrome")
     a.add_argument("--check", action="store_true", help="print counts of what can be played, and stop")
     a = a.parse_args()
@@ -522,7 +569,11 @@ def main():
         sys.exit(f"That export can't be read ({type(e).__name__}). Nothing was changed.")
     if a.check:
         return check(library)
-    s, address = serve(library, a.page, a.numbers, finder=finder_for(a.finder, a.model, a.heard), decided=Decided(a.decided))
+    try:
+        sender = Sender(a.library, export) if a.library else None
+    except Refused as e:
+        sys.exit(f"{e}. Nothing was changed.")
+    s, address = serve(library, a.page, a.numbers, finder=finder_for(a.finder, a.model, a.heard), decided=Decided(a.decided), sender=sender)
     print(f"{len(library.tracks)} tracks and {len(library.playlists)} playlists. Nothing in rekordbox or your music is changed.")
     stop = lambda *_: threading.Thread(target=s.shutdown, daemon=True).start()
     for n in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):

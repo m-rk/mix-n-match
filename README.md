@@ -57,7 +57,7 @@ Choose the genres, how far the key can move, and the pace. Turn off any transiti
 
 ## What it can't do yet
 
-- **Fixes stay in mix n match.** It remembers what you accept, but doesn't send it to rekordbox or use it in mixes yet. It doesn't suggest genres, keys or playlists for your own tracks.
+- **Fixes stay in mix n match.** It remembers what you accept, but doesn't send it to rekordbox or use it in mixes yet. Sending only works with [a made-up library](docs/details.md#sending-what-you-accept) so far. It doesn't suggest genres, keys or playlists for your own tracks.
 - **It needs your cues.** It only suggests where the start and the drop may be, so a track without hot cues A and C is left out, unless it only needs its drop and you pick it here.
 - **It can't play everything.** Streaming tracks are left out, and so are tracks whose grid seems to drift or jump off the drums. It tells you which, and why. Some of those grids are right: [the beat finder](docs/details.md#your-own-playlists), an optional extra, lets in the ones it agrees with.
 - **It plays MP3, M4A and WAV,** in Chrome only.

@@ -51,7 +51,29 @@ With the beat finder set up, "To check" lists what we'd change in the playlist y
 
 A suggestion shows only where the analysis is sure, and where the player's own grid check agrees. So most tracks get none, and some faults go unmentioned. It can't tell when an MP3 or M4A grid is under about 60 ms late, as programs differ by up to 51 ms on where such a file starts. How often each kind is right is on [the analysis page](../analysis/README.md#what-to-check-suggests).
 
-Accept and Skip are remembered by mix n match only. Nothing is written to rekordbox, the export or your music, and mixes still use rekordbox's own grid and cues, or the drop you picked where there's no cue C. A track with all eight hot cues in use shows the better spot, without a way to accept it. The export doesn't say which tracks have Analysis Lock on. Genre, key and playlists aren't suggested yet.
+Accept and Skip are remembered by mix n match only. Nothing is written to rekordbox, the export or your music, and mixes still use rekordbox's own grid and cues, or the drop you picked where there's no cue C. A track with all eight hot cues in use shows the better spot, without a way to accept it.
+
+Click a track's name to see all it has now beside what's suggested: BPM, grid, key, start cue, drop cue, genre and playlists, with its hot cues along a line. Key, genre and playlists only show what's there. There's no suggestion for those yet.
+
+**Locked tracks:** the export doesn't say which tracks have Analysis Lock on. Put them in a playlist called "Analysis Lock" and export again. They then say "Locked" first, are left out when you accept many, and are never sent. Without that playlist, the page says it can't tell which are locked.
+
+## Sending what you accept
+
+For now this only goes to a made-up library, to try it out. **Nothing is sent to rekordbox, and "sent" doesn't mean rekordbox has changed.**
+
+```
+node player/tests/made-up-library.js FOLDER
+.venv/bin/python helper/helper.py --export FOLDER/export.xml --library FOLDER/library.xml --model small0.ckpt --decided decided.json
+```
+
+The library is a file in rekordbox's own XML format, marked as made up. The helper refuses any other file, and the export itself. "Send" lists what will go, and what has to wait and why.
+
+- **What changes:** only the tracks you accepted something for. Everything else stays byte for byte the same. Only cues A and C are ever written. No cue is ever removed, and a track with all eight hot cues keeps them as they are.
+- **Undo:** the library is kept as it was before each send, in a folder beside it. "Undo the last send" puts it back, also after a restart. If something else has changed the library since, it's left alone.
+- **Checked first:** a change isn't sent if the track no longer has what the suggestion was made from.
+- **What has to wait:** a new place for the grid in an MP3 or M4A, as rekordbox and Chrome can differ by up to 51 ms on where such a file starts. Half or double speed can go, because rekordbox's own beats show where the grid belongs. So can the 1 on the wrong beat.
+
+**Not known yet:** what rekordbox does when it imports an XML with a track it already has. The [rekordbox 7 manual](https://cdn.rekordbox.com/files/20250925103803/rekordbox7.2.3_manual_EN.pdf) says only that "Import To Collection" adds the selected track to the collection. Neither it nor the [XML format list](https://cdn.rekordbox.com/files/20200410160904/xml_format_list.pdf) says whether the grid and cues are replaced, added to or left. That has to be tried in rekordbox before any of this goes near a real library.
 
 ## Track analysis
 
@@ -65,4 +87,4 @@ bin/check
 
 It runs every test, builds the page and stops at the first failure. It needs Node and Python 3, uses no network and installs nothing. When there are Python tests, they need numpy, soundfile and pytest: set `MNM_PYTHON` to a Python that has them.
 
-`screens.js`, `sound.js`, `to-check.js`, `pick.js`, `playlist.js`, `suggestions.js`, `pick-real.js`, `whole-set.js`, `playing.js` and `listening.js` in `player/tests/` drive a real browser, so `bin/check` leaves them out. They need [Playwright](https://playwright.dev). For example: `node player/tests/screens.js chromium player/mix-n-match.html`. The last six use a playlist through the helper: `made-up-library.js` makes a library for them, and needs ffmpeg. `listening.js` checks that the beat finder stops when music plays, and carries on after. `playing.js` adds up the work done while a mix plays, in processor time and memory. `endings.js` scores the player on tracks from `analysis/tests/make_endings.py`, without a browser. So does `grids.js`: it tries each track with its right grid and with wrong ones, and counts which the player takes. `suggest.js` tries each track with one thing wrong at a time, and counts how often each kind of suggestion in "To check" is right.
+`screens.js`, `sound.js`, `to-check.js`, `pick.js`, `playlist.js`, `suggestions.js`, `sending.js`, `pick-real.js`, `whole-set.js`, `playing.js` and `listening.js` in `player/tests/` drive a real browser, so `bin/check` leaves them out. They need [Playwright](https://playwright.dev). For example: `node player/tests/screens.js chromium player/mix-n-match.html`. The last seven use a playlist through the helper: `made-up-library.js` makes a library for them, and needs ffmpeg. `listening.js` checks that the beat finder stops when music plays, and carries on after. `playing.js` adds up the work done while a mix plays, in processor time and memory. `endings.js` scores the player on tracks from `analysis/tests/make_endings.py`, without a browser. So does `grids.js`: it tries each track with its right grid and with wrong ones, and counts which the player takes. `suggest.js` tries each track with one thing wrong at a time, and counts how often each kind of suggestion in "To check" is right.

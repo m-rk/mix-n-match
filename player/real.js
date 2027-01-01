@@ -17,7 +17,7 @@ const plain=s=>s.replace(/</g,"‹").replace(/>/g,"›").replace(/"/g,"”").rep
 // A track with no cue C goes by the drop picked for it, if there is one. `wants` is what it takes to ask for that.
 function fromExport(row){
   const r=cued(row),asks=row.cues.C===undefined;
-  const t={k:r.k,heard:r.heard,can:r.file==="ok",decided:r.decided||{},name:plain(r.name).slice(0,60),artist:plain(r.artist).slice(0,60),genre:plain(r.genre)||"No genre",wheel:wheelOf(r.key),real:true,cues:r.cues,grid:r.grid,sections:[]};t.key=t.wheel?keyName(t.wheel):"";
+  const t={k:r.k,heard:r.heard,can:r.file==="ok",exact:!!r.exact,secs:r.secs,lists:r.lists||[],locked:!!r.locked,sent:r.sent||{},decided:r.decided||{},name:plain(r.name).slice(0,60),artist:plain(r.artist).slice(0,60),genre:plain(r.genre)||"No genre",wheel:wheelOf(r.key),real:true,cues:r.cues,grid:r.grid,sections:[]};t.key=t.wheel?keyName(t.wheel):"";
   const{A,C}=r.cues;let no=r.file!=="ok"?LEFTOUT[r.file]||LEFTOUT.unknown:!r.grid.length?"No beat grid":!t.wheel?(r.key?"A key we can’t read":"No key"):A===undefined||C===undefined?`No hot cue ${A===undefined?C===undefined?"A or C":"A":"C"}`:C<=A?"Cue C comes before cue A":null;
   if(!no){const b=beatsOf(r.grid,Math.max(C,r.secs)+5),i=nearest(b,C),T=(b[i+1]||b[i])-b[i]||60/r.grid[0][1];if(Math.abs(b[i]-C)>OFF*T)no="Cue C isn’t on a beat of the grid"}
   if(asks&&r.file==="ok"&&r.grid.length&&t.wheel){const b=beatsOf(r.grid,r.secs+5),g=Array.from(b.subarray(1),(v,i)=>v-b[i]).sort((p,q)=>p-q);Object.assign(t,{row,picked:!!r.picked,wants:{A:row.cues.A,T:g[g.length>>1],secs:r.secs}});
